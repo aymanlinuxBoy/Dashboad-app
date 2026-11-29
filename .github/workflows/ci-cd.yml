@@ -2,7 +2,7 @@ name: CI/CD
 
 on:
   push:
-    branches: [main]
+    branches: [kubernetes-resources-tab]
   workflow_dispatch:
 
 # One deploy at a time. A newer push waits for the running deploy instead of cancelling it.
