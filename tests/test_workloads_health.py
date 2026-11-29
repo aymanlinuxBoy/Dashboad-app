@@ -1,0 +1,186 @@
+"""Tests for the Kubernetes resources tab backend. Standard library only.
+
+Run from the repository root:  python3 -m unittest discover -s tests -v
+"""
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+spec = importlib.util.spec_from_file_location('app_v2', ROOT / 'app-v2.py')
+app = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(app)
+
+REAL_CONFIG = ROOT / 'config' / 'dashboard.json'
+
+
+def valid(**overrides):
+    base = {'clusters': {'downstream': {'namespaces': {'runai': True}}}, 'thresholds': {}}
+    base.update(overrides)
+    return json.dumps(base)
+
+
+class ParseConfig(unittest.TestCase):
+    def test_shipped_config_parses_with_per_cluster_lists(self):
+        cfg = app._parse_dashboard_config(REAL_CONFIG.read_text())
+        self.assertIn('runai', cfg['clusters']['downstream']['namespaces'])
+        self.assertNotIn('kube-system', cfg['clusters']['downstream']['namespaces'])  # set to false
+        self.assertNotIn('runai', cfg['clusters']['upstream']['namespaces'])  # not on upstream
+        self.assertIn('monitoring', cfg['clusters']['upstream']['namespaces'])
+
+    def test_rejects_non_boolean_toggle(self):
+        with self.assertRaises(ValueError):
+            app._parse_dashboard_config(valid(clusters={'downstream': {'namespaces': {'runai': 'yes'}}}))
+
+    def test_rejects_invalid_namespace_name(self):
+        with self.assertRaises(ValueError):
+            app._parse_dashboard_config(valid(clusters={'downstream': {'namespaces': {'Bad_Name': True}}}))
+
+    def test_rejects_unknown_cluster_and_unknown_keys(self):
+        with self.assertRaises(ValueError):
+            app._parse_dashboard_config(valid(clusters={'staging': {'namespaces': {'runai': True}}}))
+        with self.assertRaises(ValueError):
+            app._parse_dashboard_config(json.dumps({'clusters': {}, 'extra': 1}))
+
+    def test_rejects_bad_thresholds(self):
+        for bad in ({'restartWarnAt': -1}, {'restartWarnAt': 'three'}, {'restartWarnAt': True},
+                    {'notAThreshold': 2}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                app._parse_dashboard_config(valid(thresholds=bad))
+
+    def test_rejects_invalid_json(self):
+        with self.assertRaises(ValueError):
+            app._parse_dashboard_config('{"clusters": ')
+
+
+class ConfigFile(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = os.path.join(self.dir.name, 'dashboard.json')
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def write(self, text, bump=0):
+        Path(self.path).write_text(text)
+        if bump:  # make sure the mtime changes even on fast filesystems
+            t = os.stat(self.path).st_mtime + bump
+            os.utime(self.path, (t, t))
+
+    def test_missing_file_reports_error_and_monitors_nothing(self):
+        cfg = app.DashboardConfig(self.path)
+        self.assertEqual(cfg.namespaces('downstream'), [])
+        self.assertIn('no config file', cfg.error)
+
+    def test_invalid_edit_keeps_last_good_configuration(self):
+        self.write(valid(), bump=0)
+        cfg = app.DashboardConfig(self.path)
+        self.assertEqual(cfg.namespaces('downstream'), ['runai'])
+        self.assertIsNone(cfg.error)
+        self.write('{"clusters": {"downstream": {"namespaces": {"runai": "maybe"}}}}', bump=5)
+        self.assertEqual(cfg.namespaces('downstream'), ['runai'])
+        self.assertIn('must be true or false', cfg.error)
+
+    def test_fixing_the_file_clears_the_error(self):
+        self.write('not json', bump=0)
+        cfg = app.DashboardConfig(self.path)
+        cfg.get()  # the error is recorded when the file is read
+        self.assertIsNotNone(cfg.error)
+        self.write(valid(), bump=5)
+        self.assertEqual(cfg.namespaces('downstream'), ['runai'])
+        self.assertIsNone(cfg.error)
+
+    def test_unknown_cluster_has_no_namespaces(self):
+        self.write(valid(), bump=0)
+        self.assertEqual(app.DashboardConfig(self.path).namespaces('upstream'), [])
+
+
+class OwnerMatching(unittest.TestCase):
+    @staticmethod
+    def pod(owner_kind, owner_name):
+        return {'metadata': {'name': 'p', 'ownerReferences': [{'kind': owner_kind, 'name': owner_name}]}}
+
+    def test_deployment_claims_only_its_replicaset(self):
+        owned = app.Kube._owned_by
+        self.assertTrue(owned(self.pod('ReplicaSet', 'web-7d9f8'), 'Deployment', 'web'))
+        self.assertFalse(owned(self.pod('ReplicaSet', 'web-api-5c4b'), 'Deployment', 'web'))
+
+    def test_daemonset_pods_are_not_claimed_by_a_deployment_of_the_same_name(self):
+        owned = app.Kube._owned_by
+        self.assertFalse(owned(self.pod('DaemonSet', 'web'), 'Deployment', 'web'))
+        self.assertTrue(owned(self.pod('DaemonSet', 'web'), 'DaemonSet', 'web'))
+
+
+class FakeKube(app.Kube):
+    """Kube that answers from a fixed table instead of calling kubectl."""
+
+    def __init__(self, namespaces, items_by_ns, existing):
+        super().__init__('kubectl', 'test')
+        self.items_by_ns, self.existing = items_by_ns, existing
+
+    def _run(self, args):
+        if args[:2] == ['get', 'namespaces']:
+            return {'items': [{'metadata': {'name': n}} for n in self.existing]}
+        ns = args[args.index('-n') + 1]
+        if ns not in self.items_by_ns:
+            raise app.KubeError('kubectl error (exit 1)')
+        return {'items': self.items_by_ns[ns]}
+
+
+class WorkloadsHealth(unittest.TestCase):
+    def setUp(self):
+        now = datetime.now(timezone.utc)
+        self.now = now
+
+        def ts(dt):
+            return dt.strftime('%Y-%m-%dT%H:%M:%SZ')
+
+        self.items = [
+            {'kind': 'Deployment', 'metadata': {'name': 'healthy'}, 'spec': {'replicas': 1},
+             'status': {'readyReplicas': 1, 'updatedReplicas': 1, 'conditions': []}},
+            {'kind': 'Deployment', 'metadata': {'name': 'crashing'}, 'spec': {'replicas': 1},
+             'status': {'readyReplicas': 0, 'updatedReplicas': 1, 'conditions': []}},
+            {'kind': 'Pod', 'metadata': {'name': 'healthy-1', 'ownerReferences': [
+                {'kind': 'ReplicaSet', 'name': 'healthy-6f7'}]},
+             'spec': {'nodeName': 'n1'},
+             'status': {'phase': 'Running', 'conditions': [{'type': 'Ready', 'status': 'True'}],
+                        'containerStatuses': [{'name': 'c', 'restartCount': 0, 'state': {'running': {}}}]}},
+            {'kind': 'Pod', 'metadata': {'name': 'crashing-1', 'ownerReferences': [
+                {'kind': 'ReplicaSet', 'name': 'crashing-9c2'}]},
+             'spec': {'nodeName': 'n1'},
+             'status': {'phase': 'Running',
+                        'conditions': [{'type': 'Ready', 'status': 'False',
+                                        'lastTransitionTime': ts(now - timedelta(minutes=10))}],
+                        'containerStatuses': [{'name': 'c', 'restartCount': 7,
+                                               'state': {'waiting': {'reason': 'CrashLoopBackOff'}}}]}},
+        ]
+
+    def test_healthy_and_crashing_workloads(self):
+        kube = FakeKube(['ns1'], {'ns1': self.items}, existing=['ns1'])
+        result = kube.workloads_health(['ns1'], app.DEFAULT_THRESHOLDS)
+        by = {w['name']: w for w in result['workloads']}
+        self.assertIsNone(by['healthy']['severity'])
+        self.assertEqual(by['crashing']['severity'], 'critical')
+        self.assertEqual([p['name'] for p in by['crashing']['pods']], ['crashing-1'])
+        self.assertTrue(any(w['severity'] == 'critical' for w in result['warnings']))
+
+    def test_missing_namespace_is_reported_and_skipped(self):
+        kube = FakeKube(['ns1'], {'ns1': self.items}, existing=['ns1'])
+        result = kube.workloads_health(['ns1', 'gone'], app.DEFAULT_THRESHOLDS)
+        self.assertEqual(result['notFound'], ['gone'])
+        self.assertEqual(result['errors'], {})
+        self.assertTrue(result['workloads'])
+
+    def test_one_failing_namespace_does_not_blank_the_others(self):
+        kube = FakeKube(['ns1', 'ns2'], {'ns1': self.items}, existing=['ns1', 'ns2'])
+        result = kube.workloads_health(['ns1', 'ns2'], app.DEFAULT_THRESHOLDS)
+        self.assertIn('ns2', result['errors'])
+        self.assertTrue(result['workloads'])
+
+
+if __name__ == '__main__':
+    unittest.main()

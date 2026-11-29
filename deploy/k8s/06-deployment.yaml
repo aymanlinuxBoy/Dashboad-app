@@ -24,6 +24,9 @@ spec:
               value: "0.0.0.0"
             # Matches the Service name/namespace below, so requests routed through it pass
             # the app's Host-header check.
+            # Monitored namespaces per cluster, from the dashboard-config ConfigMap (see config/README.md).
+            - name: WORKLOAD_CONFIG_PATH
+              value: "/config/dashboard.json"
             - name: ALLOWED_HOSTS
               value: "runai-dashboard.runai-dashboard.svc:8088,runai-dashboard.runai-dashboard.svc.cluster.local:8088,dashboard.176.57.189.45.sslip.io"
           envFrom:
@@ -77,5 +80,5 @@ spec:
             optional: true # app still works (minus upstream panels) if this isn't created yet
         - name: dashboard-config
           configMap:
-            name: dashboard-config # apply deploy/k8s/10-dashboard-config.yaml
+            name: dashboard-config # built from config/dashboard.json, see config/README.md
             optional: true # without it, the Kubernetes resources tab uses built-in defaults

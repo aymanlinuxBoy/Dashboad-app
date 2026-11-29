@@ -1,0 +1,36 @@
+{
+  "clusters": {
+    "downstream": {
+      "namespaces": {
+        "runai": true,
+        "gpu-operator": true,
+        "mpi-operator": true,
+        "csi-wekafs": true,
+        "weka-operator-system": true,
+        "s3-lb": true,
+        "monitoring": true,
+        "ingress-nginx": false,
+        "ingress-bgp": false,
+        "nginx-bgp": false,
+        "metallb-system": false,
+        "kube-system": false
+      }
+    },
+    "upstream": {
+      "namespaces": {
+        "monitoring": true,
+        "logging": true,
+        "longhorn-system": true,
+        "argocd": false,
+        "cert-manager": false,
+        "metallb-system": false,
+        "cattle-system": false
+      }
+    }
+  },
+  "thresholds": {
+    "notReadyMinutes": 5,
+    "recentRestartWindowMinutes": 60,
+    "restartWarnAt": 3
+  }
+}

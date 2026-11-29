@@ -251,72 +251,88 @@ class KubeError(Exception):
 DEFAULT_THRESHOLDS = {'notReadyMinutes': 5, 'recentRestartWindowMinutes': 60, 'restartWarnAt': 3}
 
 
+DASHBOARD_CONFIG_DEFAULT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config', 'dashboard.json')
+CONFIG_CLUSTERS = ('downstream', 'upstream')
+
+
 def _parse_dashboard_config(text):
-    """Parser for the mounted config file's fixed shape only: two flat sections,
-    'namespaces: <name>: true|false' and 'thresholds: <name>: <int>'. Not a general
-    YAML parser -- anything outside that shape raises ValueError, which the caller
-    treats as a bad edit and falls back to the last good configuration."""
-    result = {'namespaces': {}, 'thresholds': dict(DEFAULT_THRESHOLDS)}
-    section = None
-    for raw in text.splitlines():
-        line = raw.split('#', 1)[0].rstrip()
-        if not line.strip():
-            continue
-        if not line[:1].isspace():
-            name = line.strip().rstrip(':')
-            if name not in result:
-                raise ValueError('unknown top-level section %r' % name)
-            section = name
-            continue
-        if section is None or ':' not in line:
-            raise ValueError('line outside namespaces:/thresholds: %r' % line.strip())
-        key, _, val = line.strip().partition(':')
-        key, val = key.strip(), val.strip()
-        if section == 'namespaces':
-            if val not in ('true', 'false'):
-                raise ValueError('namespace %r must be true or false' % key)
-            result['namespaces'][key] = (val == 'true')
-        else:
-            try:
-                result['thresholds'][key] = int(val)
-            except ValueError:
-                raise ValueError('threshold %r must be a whole number' % key)
-    if not result['namespaces']:
-        raise ValueError('no namespaces configured')
-    return result
+    """Parse config/dashboard.json:
+
+        {"clusters": {"downstream": {"namespaces": {"runai": true, "kube-system": false}},
+                      "upstream":   {"namespaces": {"monitoring": true}}},
+         "thresholds": {"notReadyMinutes": 5, "recentRestartWindowMinutes": 60, "restartWarnAt": 3}}
+
+    Each cluster has its own namespace list, so a namespace that only exists on one cluster is
+    not looked up on the other. Any deviation from this shape raises ValueError; the caller keeps
+    the last good configuration and reports the reason."""
+    data = json.loads(text)  # json.JSONDecodeError is a ValueError
+    if not isinstance(data, dict):
+        raise ValueError('top level must be an object')
+    unknown = set(data) - {'clusters', 'thresholds'}
+    if unknown:
+        raise ValueError('unknown keys: %s' % ', '.join(sorted(unknown)))
+    clusters = data.get('clusters')
+    if not isinstance(clusters, dict):
+        raise ValueError('"clusters" must be an object')
+    parsed_clusters = {}
+    for view, body in clusters.items():
+        if view not in CONFIG_CLUSTERS:
+            raise ValueError('cluster %r must be one of: %s' % (view, ', '.join(CONFIG_CLUSTERS)))
+        ns_map = body.get('namespaces') if isinstance(body, dict) else None
+        if not isinstance(ns_map, dict):
+            raise ValueError('cluster %r needs a "namespaces" object' % view)
+        enabled = []
+        for name, on in ns_map.items():
+            if not K8S_NAME.fullmatch(name):
+                raise ValueError('namespace %r is not a valid Kubernetes name' % name)
+            if not isinstance(on, bool):
+                raise ValueError('namespace %r must be true or false' % name)
+            if on:
+                enabled.append(name)
+        parsed_clusters[view] = {'namespaces': sorted(enabled)}
+    thresholds = dict(DEFAULT_THRESHOLDS)
+    raw = data.get('thresholds', {})
+    if not isinstance(raw, dict):
+        raise ValueError('"thresholds" must be an object')
+    for key, val in raw.items():
+        if key not in DEFAULT_THRESHOLDS:
+            raise ValueError('unknown threshold %r' % key)
+        if not isinstance(val, int) or isinstance(val, bool) or val < 0:
+            raise ValueError('threshold %r must be a whole number of zero or more' % key)
+        thresholds[key] = val
+    return {'clusters': parsed_clusters, 'thresholds': thresholds}
 
 
 class DashboardConfig:
-    """Re-reads the mounted namespaces/thresholds file only when its mtime changes.
-    A bad edit keeps the last good configuration instead of breaking the panel; a
-    missing file falls back to a small built-in default so local runs still work."""
-    _BUILTIN_DEFAULT = {'namespaces': {'runai': True}, 'thresholds': dict(DEFAULT_THRESHOLDS)}
+    """Re-reads the config file when its modification time changes. A bad edit keeps the last
+    good configuration and records why; a missing file records that and keeps the last good
+    one. Nothing is silently defaulted, so the reason is always available to show in the UI."""
 
     def __init__(self, path):
         self.path = path
         self._mtime = None
-        self._value = self._BUILTIN_DEFAULT
+        self._value = {'clusters': {}, 'thresholds': dict(DEFAULT_THRESHOLDS)}
         self.error = None
 
     def get(self):
         try:
             mtime = os.stat(self.path).st_mtime
         except OSError:
-            if self._mtime is None:  # never successfully loaded
-                self.error = 'no config file at %s; using built-in defaults' % self.path
+            self.error = 'no config file at %s' % self.path
             return self._value
         if mtime == self._mtime:
             return self._value
+        self._mtime = mtime  # remember this version even if it is invalid, so it isn't re-parsed every request
         try:
-            parsed = _parse_dashboard_config(Path(self.path).read_text())
+            self._value = _parse_dashboard_config(Path(self.path).read_text())
         except (OSError, ValueError) as e:
-            self.error = 'invalid config at %s (%s); keeping last good configuration' % (self.path, e)
+            self.error = 'invalid config %s: %s' % (self.path, e)
             return self._value
-        self._mtime, self._value, self.error = mtime, parsed, None
+        self.error = None
         return self._value
 
-    def enabled_namespaces(self):
-        return sorted(name for name, on in self.get()['namespaces'].items() if on)
+    def namespaces(self, view):
+        return self.get()['clusters'].get(view, {}).get('namespaces', [])
 
     def thresholds(self):
         return self.get()['thresholds']
@@ -1296,9 +1312,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 cfg = self.server.dash_config
-                data = self.server.kube_views[view].workloads_health(cfg.enabled_namespaces(), cfg.thresholds())
-                if cfg.error:
-                    data.setdefault('errors', {})['_config'] = cfg.error
+                namespaces = cfg.namespaces(view)  # reads the config first, so cfg.error is current
+                data = self.server.kube_views[view].workloads_health(namespaces, cfg.thresholds())
+                data['configError'] = cfg.error or (
+                    None if namespaces else 'No namespaces are enabled for the %s cluster in the config file.' % view)
                 self.respond_json(200, data)
             except Exception:
                 self.respond_json(502, {'error': 'Workload health unavailable. Check kubectl access to the configured namespaces.'})
@@ -1395,9 +1412,10 @@ if __name__ == '__main__':
                         help='kubeconfig context for the control-plane cluster (default: upstream)')
     parser.add_argument('--control-loki-cluster', default=os.environ.get('CONTROL_LOKI_CLUSTER', 'local'),
                         help='Loki cluster label for the control-plane logs (default: local)')
-    parser.add_argument('--workload-config', default=os.environ.get('WORKLOAD_CONFIG_PATH', '/config/config.yaml'),
-                        help='path to the namespaces/thresholds file for the Kubernetes resources tab '
-                             '(default: /config/config.yaml; re-read on change, no restart needed)')
+    parser.add_argument('--workload-config', default=os.environ.get('WORKLOAD_CONFIG_PATH', DASHBOARD_CONFIG_DEFAULT),
+                        help='path to the per-cluster namespaces and thresholds JSON for the Kubernetes '
+                             'resources tab (default: config/dashboard.json next to app-v2.py, or env '
+                             'WORKLOAD_CONFIG_PATH; re-read on change, no restart needed)')
     args = parser.parse_args()
     projects = set(args.projects) if args.projects else None  # None = every project
     client = os.environ.get('RUNAI_CLIENT_ID')

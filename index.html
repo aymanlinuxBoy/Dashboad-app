@@ -187,6 +187,7 @@ dialog::backdrop{background:rgba(5,10,20,.55)}
 
 <div id="tab-k8sres" role="tabpanel" hidden><section class="panel"><h2>Kubernetes resources · <select id="wcluster" aria-label="Cluster" style="font-size:14px"><option value="downstream">GPU cluster (downstream)</option><option value="upstream">Control plane (upstream)</option></select></h2>
 <p id="whUpdated">Waiting for workload data…</p>
+<div id="whBanner" role="alert" hidden style="margin:12px 0;padding:10px 12px;border:1px solid var(--warn);border-radius:8px;color:var(--warn);background:var(--chip)"></div>
 <div class="cards" id="whSummary" style="grid-template-columns:repeat(4,1fr);margin:14px 0"></div>
 <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Namespace / Pod</th><th>Kind</th><th>Name / Node</th><th>Desired</th><th>Current</th><th>Updated / Restarts</th><th>Rollout / Phase</th><th>Status</th></tr></thead><tbody id="whRows"></tbody></table></div>
 <div id="whMsg" class="muted" style="margin-top:12px"></div></section></div>
@@ -323,6 +324,9 @@ function renderWhSummary(data){
 }
 function renderWorkloadsHealth(data){
   whData=data;
+  const banner=el('whBanner');
+  banner.hidden=!data.configError;
+  banner.textContent=data.configError||'';
   renderWhSummary(data);
   el('whUpdated').textContent='Last refresh: '+new Date(data.updatedAt).toLocaleString();
   const tb=el('whRows');tb.replaceChildren();
