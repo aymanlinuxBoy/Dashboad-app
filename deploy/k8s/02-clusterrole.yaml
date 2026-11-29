@@ -12,6 +12,10 @@ rules:
   - apiGroups: [""]
     resources: ["pods/proxy", "services/proxy"]
     verbs: ["get"]
+  # Workload health (Kubernetes resources tab): desired vs. current replicas.
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list"]
   - apiGroups: ["metrics.k8s.io"]
     resources: ["nodes", "pods"]
     verbs: ["get", "list"]
