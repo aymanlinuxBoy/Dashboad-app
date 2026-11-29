@@ -1,2 +1,5 @@
 deploy/k8s/secret-runai.yaml
 deploy/k8s/secret-upstream-kubeconfig.yaml
+ci-kubeconfig.yaml
+*kubeconfig*.yaml
+!deploy/k8s/05-secret-upstream-kubeconfig.example.yaml
