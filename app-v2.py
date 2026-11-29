@@ -248,80 +248,6 @@ class KubeError(Exception):
     pass
 
 
-DEFAULT_THRESHOLDS = {'notReadyMinutes': 5, 'recentRestartWindowMinutes': 60, 'restartWarnAt': 3}
-
-
-def _parse_dashboard_config(text):
-    """Parser for the mounted config file's fixed shape only: two flat sections,
-    'namespaces: <name>: true|false' and 'thresholds: <name>: <int>'. Not a general
-    YAML parser -- anything outside that shape raises ValueError, which the caller
-    treats as a bad edit and falls back to the last good configuration."""
-    result = {'namespaces': {}, 'thresholds': dict(DEFAULT_THRESHOLDS)}
-    section = None
-    for raw in text.splitlines():
-        line = raw.split('#', 1)[0].rstrip()
-        if not line.strip():
-            continue
-        if not line[:1].isspace():
-            name = line.strip().rstrip(':')
-            if name not in result:
-                raise ValueError('unknown top-level section %r' % name)
-            section = name
-            continue
-        if section is None or ':' not in line:
-            raise ValueError('line outside namespaces:/thresholds: %r' % line.strip())
-        key, _, val = line.strip().partition(':')
-        key, val = key.strip(), val.strip()
-        if section == 'namespaces':
-            if val not in ('true', 'false'):
-                raise ValueError('namespace %r must be true or false' % key)
-            result['namespaces'][key] = (val == 'true')
-        else:
-            try:
-                result['thresholds'][key] = int(val)
-            except ValueError:
-                raise ValueError('threshold %r must be a whole number' % key)
-    if not result['namespaces']:
-        raise ValueError('no namespaces configured')
-    return result
-
-
-class DashboardConfig:
-    """Re-reads the mounted namespaces/thresholds file only when its mtime changes.
-    A bad edit keeps the last good configuration instead of breaking the panel; a
-    missing file falls back to a small built-in default so local runs still work."""
-    _BUILTIN_DEFAULT = {'namespaces': {'runai': True}, 'thresholds': dict(DEFAULT_THRESHOLDS)}
-
-    def __init__(self, path):
-        self.path = path
-        self._mtime = None
-        self._value = self._BUILTIN_DEFAULT
-        self.error = None
-
-    def get(self):
-        try:
-            mtime = os.stat(self.path).st_mtime
-        except OSError:
-            if self._mtime is None:  # never successfully loaded
-                self.error = 'no config file at %s; using built-in defaults' % self.path
-            return self._value
-        if mtime == self._mtime:
-            return self._value
-        try:
-            parsed = _parse_dashboard_config(Path(self.path).read_text())
-        except (OSError, ValueError) as e:
-            self.error = 'invalid config at %s (%s); keeping last good configuration' % (self.path, e)
-            return self._value
-        self._mtime, self._value, self.error = mtime, parsed, None
-        return self._value
-
-    def enabled_namespaces(self):
-        return sorted(name for name, on in self.get()['namespaces'].items() if on)
-
-    def thresholds(self):
-        return self.get()['thresholds']
-
-
 class Kube:
     """Read-only Kubernetes access through the user's kubectl and kubeconfig.
     Only 'get' calls are made; access is limited by the kubeconfig's RBAC."""
@@ -974,177 +900,6 @@ class Kube:
         self._cache = (time.monotonic(), result)
         return result
 
-    SEV_RANK = {'info': 0, 'warning': 1, 'critical': 2}
-    CRITICAL_REASONS = {'CrashLoopBackOff', 'ImagePullBackOff', 'ErrImagePull', 'OOMKilled',
-                        'Error', 'Unschedulable'}
-
-    @staticmethod
-    def _k8s_time(s):
-        """Parse a Kubernetes RFC3339 timestamp (optional fractional seconds). None if unusable."""
-        if not s:
-            return None
-        try:
-            return datetime.strptime(s.split('.')[0].rstrip('Z') + 'Z',
-                                      '%Y-%m-%dT%H:%M:%SZ').replace(tzinfo=timezone.utc)
-        except ValueError:
-            return None
-
-    @staticmethod
-    def _owned_by(pod, kind, name):
-        """True if the pod's controller is this workload. Matching by label alone is wrong:
-        a Deployment and a DaemonSet can share labels (e.g. app=nvidia-dcgm-exporter), and
-        then one would claim the other's pods. A Deployment's pods are owned by a ReplicaSet
-        named '<deployment>-<hash>'; the hash has no hyphen, so 'web' does not claim 'web-api'."""
-        for ref in pod.get('metadata', {}).get('ownerReferences') or []:
-            rs = ref.get('name', '')
-            if kind == 'Deployment':
-                if ref.get('kind') == 'ReplicaSet' and rs.startswith(name + '-') \
-                        and '-' not in rs[len(name) + 1:]:
-                    return True
-            elif ref.get('kind') == kind and rs == name:
-                return True
-        return False
-
-    def workloads_health(self, namespaces, thresholds):
-        """Desired vs. current state for Deployments/StatefulSets/DaemonSets in the given
-        namespaces, their pods (matched to the workload by its label selector), and a flat
-        list of per-pod warnings. One kubectl call per namespace (requesting all four kinds
-        at once); a namespace that doesn't exist, or fails for any other reason, is skipped
-        and recorded, and the rest continue -- one bad namespace never blanks the others."""
-        namespaces = sorted(set(namespaces))
-        cached = getattr(self, '_wh_cache', None)
-        if cached and cached[0] == tuple(namespaces) and time.monotonic() - cached[1] < 25:
-            return cached[2]
-
-        now = datetime.now(timezone.utc)
-        not_ready_cutoff = timedelta(minutes=thresholds.get('notReadyMinutes', 5))
-        restart_window = timedelta(minutes=thresholds.get('recentRestartWindowMinutes', 60))
-        restart_warn_at = thresholds.get('restartWarnAt', 3)
-
-        try:
-            existing_ns = {n['metadata']['name']
-                          for n in self._run(['get', 'namespaces', '-o', 'json']).get('items', [])}
-        except KubeError as e:
-            existing_ns, ns_list_error = None, str(e)  # couldn't check; try every namespace anyway
-        else:
-            ns_list_error = None
-
-        errors, not_found, workloads, warnings = {}, [], [], []
-        if ns_list_error:
-            errors['_namespaceList'] = ns_list_error + ' (could not pre-check which namespaces exist)'
-
-        for ns in namespaces:
-            if existing_ns is not None and ns not in existing_ns:
-                not_found.append(ns)
-                continue
-            try:
-                items = self._run(['get', 'deployments,statefulsets,daemonsets,pods',
-                                   '-n', ns, '-o', 'json']).get('items', [])
-            except KubeError as e:
-                errors[ns] = str(e)
-                continue
-
-            pods_in_ns = [i for i in items if i.get('kind') == 'Pod']
-            for item in items:
-                kind = item.get('kind')
-                if kind not in ('Deployment', 'StatefulSet', 'DaemonSet'):
-                    continue
-                meta, spec, status = item['metadata'], item.get('spec', {}), item.get('status', {})
-                owned = [p for p in pods_in_ns if self._owned_by(p, kind, meta['name'])]
-
-                if kind == 'DaemonSet':
-                    desired = status.get('desiredNumberScheduled', 0)
-                    current = status.get('numberReady', 0)
-                    updated = status.get('updatedNumberScheduled', 0)
-                else:
-                    desired = spec.get('replicas', 1)
-                    current = status.get('readyReplicas', 0)
-                    updated = status.get('updatedReplicas', 0)
-                if kind == 'Deployment':
-                    progressing = next((c for c in status.get('conditions', [])
-                                        if c.get('type') == 'Progressing'), None)
-                    rollout = ('stalled' if progressing and
-                              progressing.get('reason') == 'ProgressDeadlineExceeded'
-                              else 'complete' if updated >= desired else 'progressing')
-                else:
-                    rollout = 'complete' if current >= desired else 'progressing'
-
-                pod_rows = []
-                for p in owned:
-                    pstatus = p.get('status', {})
-                    phase = pstatus.get('phase')
-                    cstats = pstatus.get('containerStatuses', [])
-                    reasons, recent_restarts = [], 0
-                    for c in cstats:
-                        state = c.get('state') or {}
-                        waiting, terminated = state.get('waiting') or {}, state.get('terminated') or {}
-                        if waiting.get('reason'):
-                            reasons.append(waiting['reason'])
-                        if terminated.get('reason') and terminated['reason'] != 'Completed':
-                            reasons.append(terminated['reason'])
-                        finished = self._k8s_time(((c.get('lastState') or {}).get('terminated') or {})
-                                                  .get('finishedAt'))
-                        if finished and now - finished <= restart_window:
-                            recent_restarts = max(recent_restarts, c.get('restartCount', 0))
-                    scheduled = next((c for c in pstatus.get('conditions', [])
-                                      if c.get('type') == 'PodScheduled'), None)
-                    if scheduled and scheduled.get('status') == 'False' and \
-                            scheduled.get('reason') == 'Unschedulable':
-                        reasons.append('Unschedulable')
-                    ready = next((c for c in pstatus.get('conditions', []) if c.get('type') == 'Ready'), None)
-                    not_ready_since = None
-                    if ready and ready.get('status') != 'True':
-                        t = self._k8s_time(ready.get('lastTransitionTime'))
-                        if t:
-                            not_ready_since = now - t
-
-                    reasons = sorted(set(reasons))
-                    severity = None
-                    if any(r in self.CRITICAL_REASONS for r in reasons):
-                        severity = 'critical'
-                    elif reasons or recent_restarts >= restart_warn_at or \
-                            (not_ready_since and not_ready_since > not_ready_cutoff):
-                        severity = 'warning'
-                        if recent_restarts >= restart_warn_at:
-                            reasons.append('%d restart(s) in the last %dm' %
-                                          (recent_restarts, thresholds.get('recentRestartWindowMinutes', 60)))
-                        if not_ready_since and not_ready_since > not_ready_cutoff:
-                            reasons.append('not ready for %dm' % int(not_ready_since.total_seconds() // 60))
-                    elif phase not in ('Running', 'Succeeded') and \
-                            not_ready_since and not_ready_since > timedelta(minutes=1):
-                        severity = 'info'
-                        reasons.append(phase or 'unknown phase')
-
-                    pod_rows.append({'namespace': ns, 'name': p['metadata']['name'], 'phase': phase,
-                                     'node': p.get('spec', {}).get('nodeName'),
-                                     'restarts': sum(c.get('restartCount', 0) for c in cstats),
-                                     'reasons': reasons, 'severity': severity})
-                    if severity:
-                        warnings.append({'namespace': ns, 'kind': kind, 'workload': meta['name'],
-                                         'pod': p['metadata']['name'], 'severity': severity,
-                                         'reasons': reasons})
-
-                pod_sevs = [p['severity'] for p in pod_rows if p['severity']]
-                if desired and current == 0:
-                    workload_sev = 'critical'
-                elif current < desired:
-                    workload_sev = 'warning'
-                elif pod_sevs:
-                    workload_sev = max(pod_sevs, key=lambda s: self.SEV_RANK[s])
-                else:
-                    workload_sev = None
-
-                workloads.append({'namespace': ns, 'kind': kind, 'name': meta['name'],
-                                  'desired': desired, 'current': current, 'updated': updated,
-                                  'rollout': rollout, 'severity': workload_sev, 'pods': pod_rows})
-
-        result = {'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-                  'namespaces': namespaces, 'notFound': not_found, 'errors': errors,
-                  'workloads': sorted(workloads, key=lambda w: (w['namespace'], w['kind'], w['name'])),
-                  'warnings': warnings}
-        self._wh_cache = (tuple(namespaces), time.monotonic(), result)
-        return result
-
 
 LOKI_SERVICE_PATH = '/api/v1/namespaces/logging/services/loki-loki-distributed-gateway:80/proxy'
 LEVEL_RE = re.compile(r'\b(ERROR|FATAL|WARN(?:ING)?|INFO|DEBUG)\b', re.I)
@@ -1289,19 +1044,6 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond_json(200, self.server.kube_views[view].snapshot())
             except Exception:
                 self.respond_json(502, {'error': 'Kubernetes data unavailable. Check kubectl and the context.'})
-        elif path == '/api/workloads-health':
-            view = self._view()
-            if view is None:
-                self.respond_json(400, {'error': 'Unknown cluster.'})
-                return
-            try:
-                cfg = self.server.dash_config
-                data = self.server.kube_views[view].workloads_health(cfg.enabled_namespaces(), cfg.thresholds())
-                if cfg.error:
-                    data.setdefault('errors', {})['_config'] = cfg.error
-                self.respond_json(200, data)
-            except Exception:
-                self.respond_json(502, {'error': 'Workload health unavailable. Check kubectl access to the configured namespaces.'})
         elif path == '/api/storage':
             view = self._view()
             if view is None:
@@ -1395,9 +1137,6 @@ if __name__ == '__main__':
                         help='kubeconfig context for the control-plane cluster (default: upstream)')
     parser.add_argument('--control-loki-cluster', default=os.environ.get('CONTROL_LOKI_CLUSTER', 'local'),
                         help='Loki cluster label for the control-plane logs (default: local)')
-    parser.add_argument('--workload-config', default=os.environ.get('WORKLOAD_CONFIG_PATH', '/config/config.yaml'),
-                        help='path to the namespaces/thresholds file for the Kubernetes resources tab '
-                             '(default: /config/config.yaml; re-read on change, no restart needed)')
     args = parser.parse_args()
     projects = set(args.projects) if args.projects else None  # None = every project
     client = os.environ.get('RUNAI_CLIENT_ID')
@@ -1418,7 +1157,6 @@ if __name__ == '__main__':
     server.projects = projects
     server.kube = Kube(args.kubectl, args.kube_context)
     server.kube_views = {'downstream': server.kube, 'upstream': Kube(args.kubectl, args.control_context)}
-    server.dash_config = DashboardConfig(args.workload_config)
     server.loki_cluster = {'downstream': args.loki_cluster, 'upstream': args.control_loki_cluster}
     server.loki = Loki(args.kubectl, args.loki_context, args.loki_cluster)
     server.allowed_hosts = {'127.0.0.1:%d' % args.port, 'localhost:%d' % args.port, *(args.allowed_hosts or [])}

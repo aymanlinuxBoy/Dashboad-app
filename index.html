@@ -45,10 +45,6 @@ td:last-child{font-family:monospace;font-size:12px;color:var(--muted)}
 .status.completed{color:var(--done)}
 .status.pending{color:var(--warn)}
 .status.failed{color:var(--err)}
-.status.healthy{color:var(--ok)}
-.status.info{color:var(--done)}
-.status.warn{color:var(--warn)}
-.status.critical{color:var(--err)}
 #message{color:var(--warn);min-height:22px}
 footer{margin-top:18px;font-size:12px;color:var(--muted)}
 .tabs{display:flex;gap:8px;margin:24px 0 0;border-bottom:1px solid var(--line)}
@@ -98,7 +94,7 @@ dialog::backdrop{background:rgba(5,10,20,.55)}
 <div class="top"><div class="brand">RUN:AI / OBSERVE</div><div class="controls-top"><div class="pill">Local · Read only</div><button class="theme-btn" id="themeBtn" aria-label="Switch colour theme">Theme: Auto</button></div></div>
 <h1>Workload overview</h1>
 <p>Cluster <strong id="clusterName">…</strong> · <span id="scopeText">All projects</span> · Your workload state, in one place.</p>
-<nav class="tabs" role="tablist" aria-label="Sections"><button class="tab active" data-tab="metrics" role="tab" aria-selected="true">Metrics monitoring</button><button class="tab" data-tab="logs" role="tab" aria-selected="false">Log aggregation</button><button class="tab" data-tab="k8sres" role="tab" aria-selected="false">Kubernetes resources</button></nav>
+<nav class="tabs" role="tablist" aria-label="Sections"><button class="tab active" data-tab="metrics" role="tab" aria-selected="true">Metrics monitoring</button><button class="tab" data-tab="logs" role="tab" aria-selected="false">Log aggregation</button></nav>
 
 <div id="tab-metrics" role="tabpanel">
 <nav class="subtabs" role="tablist" aria-label="Metrics sections"><button class="subtab active" data-sub="overview" role="tab" aria-selected="true">Overview</button><button class="subtab" data-sub="gpu" role="tab" aria-selected="false">GPU</button><button class="subtab" data-sub="nodes" role="tab" aria-selected="false">Nodes</button><button class="subtab" data-sub="uptime" role="tab" aria-selected="false">Uptime and downtime</button><button class="subtab" data-sub="storage" role="tab" aria-selected="false">Storage</button><button class="subtab" data-sub="workloads" role="tab" aria-selected="false">Workloads</button><button class="subtab" data-sub="kubernetes" role="tab" aria-selected="false">Kubernetes</button></nav>
@@ -185,12 +181,6 @@ dialog::backdrop{background:rgba(5,10,20,.55)}
 <div class="table-wrap" style="margin-top:16px"><table><thead><tr><th>Time (UTC)</th><th>Pod</th><th>Level</th><th>Message</th></tr></thead><tbody id="loglines"></tbody></table></div>
 <div id="logsMsg" class="muted" style="margin-top:12px"></div></section></div>
 
-<div id="tab-k8sres" role="tabpanel" hidden><section class="panel"><h2>Kubernetes resources · <select id="wcluster" aria-label="Cluster" style="font-size:14px"><option value="downstream">GPU cluster (downstream)</option><option value="upstream">Control plane (upstream)</option></select></h2>
-<p id="whUpdated">Waiting for workload data…</p>
-<div class="cards" id="whSummary" style="grid-template-columns:repeat(4,1fr);margin:14px 0"></div>
-<div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Namespace / Pod</th><th>Kind</th><th>Name / Node</th><th>Desired</th><th>Current</th><th>Updated / Restarts</th><th>Rollout / Phase</th><th>Status</th></tr></thead><tbody id="whRows"></tbody></table></div>
-<div id="whMsg" class="muted" style="margin-top:12px"></div></section></div>
-
 <dialog id="podDialog" aria-labelledby="podTitle">
 <div class="dlg-head"><div><h2 id="podTitle">Pod</h2><p id="podSub" class="muted">…</p></div><button class="theme-btn" id="podClose">Close</button></div>
 <div class="cards" id="podStatus" style="grid-template-columns:repeat(4,1fr);margin:14px 0 0"></div>
@@ -203,7 +193,6 @@ dialog::backdrop{background:rgba(5,10,20,.55)}
 <footer>Scope: every project visible to this Run:ai identity. Counts describe the records loaded from the API. The Kubernetes and log views read the GPU cluster directly.</footer>
 </main><script>
 let records=[],metrics=null,kubeData={allPods:[]},busy=false,viewCluster='downstream';
-let whData=null,whExpanded=new Set();
 const el=id=>document.getElementById(id);
 const SVGNS='http://www.w3.org/2000/svg';
 function svgEl(tag,attrs){const n=document.createElementNS(SVGNS,tag);for(const k in attrs)n.setAttribute(k,attrs[k]);return n}
@@ -306,65 +295,6 @@ function populateNamespaces(list){const sel=el('logns');const cur=sel.value||'__
 function renderKube(k){kubeData=k;populateNamespaces(k.namespaces||[]);el('kubeUpdated').textContent='Last Kubernetes refresh: '+new Date(k.updatedAt).toLocaleString();const nodes=el('knodes');nodes.replaceChildren();for(const n of k.nodes||[])addRow(nodes,[n.name,n.ready?'Yes':'No',n.roles.join(', ')||'—',n.cpuPct==null?n.cpuCores+' cores':n.cpuUsageCores+' / '+n.cpuCores+' cores ('+n.cpuPct+'%)',n.memPct==null?n.memGiB+' GiB':n.memUsageGiB+' / '+n.memGiB+' GiB ('+n.memPct+'%)',n.gpus?n.gpus+' × '+(n.gpuProduct||'GPU'):'0',n.pods+' / '+n.maxPods]);if(!(k.nodes||[]).length)addRow(nodes,['No node data']);const names=Object.fromEntries(records.map(w=>[w.id,w.name]));const pods=el('kpods');pods.replaceChildren();for(const p of k.pods||[])addClickRow(pods,()=>openPod(p.namespace,p.name),[names[p.workloadId]||p.workloadId.slice(0,8),p.name,p.node,p.phase,p.restarts,p.cpuUsageCores==null?'—':p.cpuUsageCores+' cores',p.memUsageMiB==null?'—':p.memUsageMiB+' MiB',p.gpuRequest]);if(!(k.pods||[]).length)addRow(pods,['No pods for Run:ai workloads']);const up=viewCluster==='upstream';el('kpodsWrap').hidden=up;el('ctlWrap').hidden=!up;if(up){const ctl=el('ctlPods');ctl.replaceChildren();const list=(k.allPods||[]).slice().sort((a,b)=>a.namespace.localeCompare(b.namespace)||a.name.localeCompare(b.name));for(const p of list)addClickRow(ctl,()=>openPod(p.namespace,p.name),[p.namespace,p.name,p.node,p.phase,p.restarts]);if(!list.length)addRow(ctl,['No pods reported'])}el('kubeMsg').textContent=Object.entries(k.errors||{}).map(([a,b])=>a+': '+b).join(' · ')}
 async function loadKube(){try{const r=await fetch('/api/kubernetes?'+new URLSearchParams({cluster:viewCluster}),{cache:'no-store'});const k=await r.json();if(!r.ok)throw Error(k.error||'Kubernetes unavailable');renderKube(k)}catch(e){el('kubeMsg').textContent='Kubernetes data unavailable: '+e.message}}
 
-/* ---------- Kubernetes resources: workload health ---------- */
-function whSevBadge(sev){const map={critical:['Critical','critical'],warning:['Warning','warn'],info:['Info','info']};const pick=map[sev]||['Healthy','healthy'];return `<span class="status ${pick[1]}">${pick[0]}</span>`}
-function whKey(w){return w.namespace+'/'+w.kind+'/'+w.name}
-function toggleWh(key){if(whExpanded.has(key))whExpanded.delete(key);else whExpanded.add(key);renderWorkloadsHealth(whData)}
-function renderWhSummary(data){
-  const counts={critical:0,warning:0,info:0};
-  for(const w of data.warnings||[])counts[w.severity]=(counts[w.severity]||0)+1;
-  const down=(data.workloads||[]).filter(w=>w.desired>0&&w.current===0).length;
-  el('whSummary').innerHTML=[
-    card('Workloads down',down,'desired > 0, 0 ready'),
-    card('Critical pod issues',counts.critical||0,'crash loops, image errors, OOM'),
-    card('Pod warnings',counts.warning||0,'not ready or restarting'),
-    card('Namespaces skipped',(data.notFound||[]).length,(data.notFound||[]).join(', ')||'none'),
-  ].join('')
-}
-function renderWorkloadsHealth(data){
-  whData=data;
-  renderWhSummary(data);
-  el('whUpdated').textContent='Last refresh: '+new Date(data.updatedAt).toLocaleString();
-  const tb=el('whRows');tb.replaceChildren();
-  const list=data.workloads||[];
-  if(!list.length){addRow(tb,['No workloads found in the configured namespaces']);}
-  for(const w of list){
-    const key=whKey(w),open=whExpanded.has(key);
-    const tr=document.createElement('tr');tr.className='clickable';tr.tabIndex=0;
-    for(const v of [(open?'▾ ':'▸ ')+w.namespace,w.kind,w.name,w.desired,w.current,w.updated,w.rollout]){
-      const td=document.createElement('td');td.textContent=v;tr.append(td)
-    }
-    const sTd=document.createElement('td');sTd.innerHTML=whSevBadge(w.severity);tr.append(sTd);
-    tr.addEventListener('click',()=>toggleWh(key));
-    tr.addEventListener('keydown',e=>{if(e.key==='Enter')toggleWh(key)});
-    tb.append(tr);
-    if(!open)continue;
-    const pods=w.pods||[];
-    if(!pods.length){addRow(tb,['   No pods matched this workload\'s selector.']);continue}
-    for(const p of pods){
-      // Pod sub-row reuses the workload columns for different data: Name/Node, Updated/Restarts, Rollout/Phase.
-      addClickRow(tb,()=>openPod(p.namespace,p.name),
-        ['   ↳ '+p.name,'Pod',p.node||'—','','',p.restarts,p.phase]);
-      const last=tb.lastElementChild,sTd2=document.createElement('td');
-      sTd2.innerHTML=p.severity?whSevBadge(p.severity):'';
-      if((p.reasons||[]).length)sTd2.title=p.reasons.join(', ');
-      last.append(sTd2);
-    }
-  }
-  const msgs=[];
-  if((data.notFound||[]).length)msgs.push('Not found, skipped: '+data.notFound.join(', '));
-  for(const [k,v] of Object.entries(data.errors||{}))msgs.push(k+': '+v);
-  el('whMsg').textContent=msgs.join(' · ');
-}
-async function loadWorkloadsHealth(){
-  try{
-    const r=await fetch('/api/workloads-health?'+new URLSearchParams({cluster:viewCluster}),{cache:'no-store'});
-    const d=await r.json();
-    if(!r.ok)throw Error(d.error||'Workload health unavailable');
-    renderWorkloadsHealth(d);
-  }catch(e){el('whMsg').textContent='Workload health unavailable: '+e.message}
-}
-
 /* ---------- GPU devices ---------- */
 function utilCell(pct){const td=document.createElement('td');if(pct==null){td.textContent='—';return td}const track=document.createElement('div');track.className='bar-track';track.style.width='160px';track.style.display='inline-block';track.style.verticalAlign='middle';const fill=document.createElement('div');fill.className='bar-fill';fill.style.width=Math.min(100,pct)+'%';fill.style.background='var(--accent)';track.append(fill);const label=document.createElement('span');label.style.marginLeft='10px';label.textContent=pct+'%';td.append(track,label);return td}
 async function loadGpu(){try{const r=await fetch('/api/gpu',{cache:'no-store'});const t=await r.text();let d;try{d=JSON.parse(t)}catch(_){throw Error(r.status===404?'the running app.py is older than this page. Stop it (Ctrl+C) and run python3 app.py again':'unexpected server response')}if(!r.ok)throw Error(d.error||'GPU data unavailable');const tb=el('gpuRows');tb.replaceChildren();for(const g of d.devices){const tr=document.createElement('tr');const used=g.fbUsedMiB==null?null:Math.round(g.fbUsedMiB)+' MiB'+(g.fbFreeMiB==null?'':' of '+Math.round(g.fbUsedMiB+g.fbFreeMiB)+' MiB');for(const v of [g.node,g.gpu,g.model]){const td=document.createElement('td');td.textContent=v==null?'—':v;tr.append(td)}tr.append(utilCell(g.utilPct));const mem=document.createElement('td');mem.textContent=used||'—';tr.append(mem);const pod=document.createElement('td');pod.textContent=g.pod?(g.namespace?g.namespace+' / ':'')+g.pod:'idle';tr.append(pod);tb.append(tr)}if(!d.devices.length)addRow(tb,['No GPU devices reported']);el('gpuUpdated').textContent='Average utilization '+(d.avgUtilPct==null?'—':d.avgUtilPct+'%')+' · refreshed '+new Date(d.updatedAt).toLocaleString();const errs=Object.entries(d.errors||{}).map(([k,v])=>k+': '+v);el('gpuMsg').textContent=errs.join(' · ')}catch(e){el('gpuMsg').textContent='GPU data unavailable: '+e.message}}
@@ -385,7 +315,7 @@ async function loadPodLogs(){if(!currentPod)return;const {ns,name}=currentPod;co
 el('podClose').addEventListener('click',()=>el('podDialog').close());
 el('podLogQ').addEventListener('input',()=>{clearTimeout(podLogTimer);podLogTimer=setTimeout(loadPodLogs,400)});
 
-function setCluster(v){viewCluster=v;el('kcluster').value=v;el('lcluster').value=v;el('scluster').value=v;el('wcluster').value=v;el('kubeMsg').textContent='';loadKube();loadStorage();loadAvailability();if(!el('tab-logs').hidden)loadLogs();if(!el('tab-k8sres').hidden)loadWorkloadsHealth()}
+function setCluster(v){viewCluster=v;el('kcluster').value=v;el('lcluster').value=v;el('scluster').value=v;el('kubeMsg').textContent='';loadKube();loadStorage();loadAvailability();if(!el('tab-logs').hidden)loadLogs()}
 function renderStorage(d){el('storageUpdated').textContent='Last storage refresh: '+new Date(d.updatedAt).toLocaleString()+' · '+d.window+' · cluster '+(viewCluster==='upstream'?'control plane':'GPU cluster');const c=d.cluster||{};el('storageCards').innerHTML=[card('Disk IOPS',c.diskIops,'read + write, all disks'),card('Disk throughput',c.diskMBps==null?null:c.diskMBps+' MB/s','read + write, all disks'),card('Network in',c.netInMBps==null?null:c.netInMBps+' MB/s','received, all nodes'),card('Network out',c.netOutMBps==null?null:c.netOutMBps+' MB/s','sent, all nodes'),card('Volumes used',c.volUsedGiB==null?null:c.volUsedGiB+' GiB','of '+(c.volCapGiB==null?'—':c.volCapGiB)+' GiB capacity')].join('');const db=el('storageDisks');db.replaceChildren();for(const x of d.disks||[])addRow(db,[x.node,x.disk,x.diskIops,x.diskMBps,(x.volumes||[]).join(', ')||'—',(x.pods||[]).map(p=>p.pod+(p.diskMBps==null?'':' ('+p.diskMBps+' MB/s)')).join(', ')||'—']);if(!(d.disks||[]).length)addRow(db,['No disk metrics returned']);const nb=el('storageNodes');nb.replaceChildren();for(const n of d.nodes||[]){const tr=document.createElement('tr');for(const v of [n.name,n.diskIops,n.diskMBps,n.netInMBps,n.netOutMBps]){const td=document.createElement('td');td.textContent=v==null?'—':v;tr.append(td)}tr.append(utilCell(n.fsFullPct));nb.append(tr)}if(!(d.nodes||[]).length)addRow(nb,['No node metrics returned']);const vb=el('storageVols');vb.replaceChildren();for(const v of d.volumes||[]){const tr=document.createElement('tr');const stored=(v.backing||[]).map(b=>b.node+' · '+(b.disk||'disk not resolved')+(b.mount?' (mount '+b.mount+')':'')).join('; ')||'—';const cells=[v.namespace,v.claim,v.storageClass,v.usedGiB==null?null:v.usedGiB+' GiB',v.capacityGiB==null?null:v.capacityGiB+' GiB'];for(const x of cells){const td=document.createElement('td');td.textContent=x==null?'—':x;tr.append(td)}tr.append(utilCell(v.fullPct));for(const x of [(v.pods||[]).join(', ')||'—',stored]){const td=document.createElement('td');td.textContent=x;tr.append(td)}vb.append(tr)}if(!(d.volumes||[]).length)addRow(vb,['No volume metrics returned']);if((d.volumeCount||0)>(d.volumes||[]).length)addRow(vb,['Showing '+(d.volumes||[]).length+' of '+d.volumeCount+' volumes']);const pb=el('storagePods');pb.replaceChildren();for(const p of d.pods||[])addRow(pb,[p.namespace,p.pod,(p.volumes||[]).join(', ')||'—',(p.devices||[]).join(', ')||'—',p.diskIops,p.diskMBps,p.netInMBps,p.netOutMBps]);if(!(d.pods||[]).length)addRow(pb,['No pod metrics returned']);el('storageMsg').textContent=Object.values(d.errors||{}).join(' · ')}
 async function loadStorage(){try{const r=await fetch('/api/storage?'+new URLSearchParams({cluster:viewCluster}),{cache:'no-store'});const t=await r.text();let d;try{d=JSON.parse(t)}catch(_){throw Error(r.status===404?'the running app.py is older than this page. Stop it (Ctrl+C) and run python3 app.py again':'unexpected server response')}if(!r.ok)throw Error(d.error||'Storage unavailable');renderStorage(d)}catch(e){el('storageMsg').textContent='Storage data unavailable: '+e.message}}
 /* ---------- node availability ---------- */
@@ -435,7 +365,7 @@ async function loadAvailability(){
 }
 
 /* ---------- tabs and theme ---------- */
-function showTab(name){if(name==='logs')loadLogs();if(name==='k8sres')loadWorkloadsHealth();document.querySelectorAll('.tab').forEach(b=>{const on=b.dataset.tab===name;b.classList.toggle('active',on);b.setAttribute('aria-selected',on)});el('tab-metrics').hidden=name!=='metrics';el('tab-logs').hidden=name!=='logs';el('tab-k8sres').hidden=name!=='k8sres'}
+function showTab(name){if(name==='logs')loadLogs();document.querySelectorAll('.tab').forEach(b=>{const on=b.dataset.tab===name;b.classList.toggle('active',on);b.setAttribute('aria-selected',on)});el('tab-metrics').hidden=name!=='metrics';el('tab-logs').hidden=name!=='logs'}
 const SUBS=['overview','gpu','nodes','uptime','storage','workloads','kubernetes'];
 function showSub(name){if(!SUBS.includes(name))name='overview';document.querySelectorAll('.subtab').forEach(b=>{const on=b.dataset.sub===name;b.classList.toggle('active',on);b.setAttribute('aria-selected',on)});document.querySelectorAll('.subpanel').forEach(p=>{p.hidden=p.dataset.sub!==name});try{history.replaceState(null,'','#'+name)}catch(_){}}
 const THEMES=['auto','light','dark'];
@@ -451,10 +381,10 @@ document.querySelectorAll('.subtab').forEach(b=>b.addEventListener('click',()=>s
 el('search').addEventListener('input',render);
 el('phase').addEventListener('change',render);
 el('project').addEventListener('change',()=>{render();renderStatus()});
-el('refresh').addEventListener('click',refresh);el('kcluster').addEventListener('change',e=>setCluster(e.target.value));el('lcluster').addEventListener('change',e=>setCluster(e.target.value));el('scluster').addEventListener('change',e=>setCluster(e.target.value));el('wcluster').addEventListener('change',e=>setCluster(e.target.value));
+el('refresh').addEventListener('click',refresh);el('kcluster').addEventListener('change',e=>setCluster(e.target.value));el('lcluster').addEventListener('change',e=>setCluster(e.target.value));el('scluster').addEventListener('change',e=>setCluster(e.target.value));
 el('logq').addEventListener('input',scheduleLogs);el('logns').addEventListener('change',scheduleLogs);el('logrefresh').addEventListener('click',loadLogs);
 el('avlevel').addEventListener('change',loadAvailability);el('avdays').addEventListener('change',loadAvailability);
-setInterval(()=>{if(el('auto').checked){refresh();loadMetrics();loadKube();loadGpu();loadStorage();loadAvailability();if(!el('tab-logs').hidden)loadLogs();if(!el('tab-k8sres').hidden)loadWorkloadsHealth();if(el('podDialog').open){loadPodDetail();loadPodLogs()}}},30000);
+setInterval(()=>{if(el('auto').checked){refresh();loadMetrics();loadKube();loadGpu();loadStorage();loadAvailability();if(!el('tab-logs').hidden)loadLogs();if(el('podDialog').open){loadPodDetail();loadPodLogs()}}},30000);
 showSub(location.hash.slice(1));
 refresh();loadMetrics();loadKube();loadGpu();loadStorage();loadAvailability();
 </script></body></html>

@@ -33,10 +33,6 @@ spec:
             - name: upstream-kubeconfig
               mountPath: /secrets/upstream
               readOnly: true
-            # Live-editable namespaces and thresholds for the Kubernetes resources tab.
-            - name: dashboard-config
-              mountPath: /config
-              readOnly: true
           securityContext:
             runAsNonRoot: true
             runAsUser: 10001
@@ -75,7 +71,3 @@ spec:
           secret:
             secretName: runai-dashboard-upstream-kubeconfig
             optional: true # app still works (minus upstream panels) if this isn't created yet
-        - name: dashboard-config
-          configMap:
-            name: dashboard-config # apply deploy/k8s/10-dashboard-config.yaml
-            optional: true # without it, the Kubernetes resources tab uses built-in defaults
