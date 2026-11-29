@@ -1,0 +1,39 @@
+# Live-editable monitoring scope for the Kubernetes workload-health view.
+# Edit with `kubectl -n runai-dashboard edit configmap dashboard-config`, or apply this
+# file again. The app re-reads the mounted file on each refresh; no restart needed.
+#
+# namespaces: true = fetch workload/pod health from it, false = skip it (kept in the
+#   list so it's easy to turn back on, instead of being removed and forgotten).
+# A namespace that doesn't exist in the cluster is skipped the same as one set to
+# false — it's reported once as "not found", not as a warning, and the loop moves on.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: dashboard-config
+  namespace: runai-dashboard
+data:
+  config.yaml: |
+    namespaces:
+      # Namespaces that run Run:ai / GPU workloads and storage — on by default.
+      runai: true
+      gpu-operator: true
+      mpi-operator: true
+      csi-wekafs: true
+      weka-operator-system: true
+      s3-lb: true
+      monitoring: true
+      # Networking and core system namespaces — off by default. Flip to true if you
+      # also want their pods' health (e.g. ingress-nginx going down matters too).
+      ingress-nginx: false
+      ingress-bgp: false
+      nginx-bgp: false
+      metallb-system: false
+      kube-system: false
+
+    thresholds:
+      # A pod not Ready for longer than this counts as a warning.
+      notReadyMinutes: 5
+      # Only restarts within this window count toward restartWarnAt (restart counts
+      # are cumulative since pod creation, so an old restart shouldn't warn forever).
+      recentRestartWindowMinutes: 60
+      restartWarnAt: 3
