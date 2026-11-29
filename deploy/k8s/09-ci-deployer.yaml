@@ -1,0 +1,48 @@
+# Identity used by GitHub Actions to roll out new images.
+# It can only read and update the dashboard's own Deployment in its own namespace.
+# Apply once, then build the K8S_KUBECONFIG GitHub secret from its token (see notes below).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: ci-deployer
+  namespace: runai-dashboard
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: ci-deployer
+  namespace: runai-dashboard
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "patch", "update"]
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: ci-deployer
+  namespace: runai-dashboard
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: ci-deployer
+subjects:
+  - kind: ServiceAccount
+    name: ci-deployer
+    namespace: runai-dashboard
+---
+# Long-lived token for the ServiceAccount. Kubernetes fills in "token" and "ca.crt".
+apiVersion: v1
+kind: Secret
+metadata:
+  name: ci-deployer-token
+  namespace: runai-dashboard
+  annotations:
+    kubernetes.io/service-account.name: ci-deployer
+type: kubernetes.io/service-account-token
