@@ -22,3 +22,4 @@ USER appuser
 ENV HOME=/home/appuser
 EXPOSE 8088
 ENTRYPOINT ["./entrypoint.sh"]
+
