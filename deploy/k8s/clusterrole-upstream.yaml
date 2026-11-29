@@ -38,6 +38,10 @@ rules:
   - apiGroups: ["monitoring.coreos.com"]
     resources: ["prometheuses"]
     verbs: ["get", "list"]
+  # Workload health (Kubernetes resources tab): desired vs. current replicas.
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
