@@ -72,8 +72,18 @@ jobs:
           KUBECONFIG_B64: ${{ secrets.K8S_KUBECONFIG }}
         run: |
           mkdir -p "$HOME/.kube"
+          if [ -z "$KUBECONFIG_B64" ]; then
+            echo "::error::Secret K8S_KUBECONFIG is empty or not available to this job."
+            exit 1
+          fi
           printf '%s' "$KUBECONFIG_B64" | base64 -d > "$HOME/.kube/config"
           chmod 600 "$HOME/.kube/config"
+          # Fails here, with a clear message, if the decoded file is not a usable kubeconfig.
+          if ! kubectl config current-context >/dev/null 2>&1; then
+            echo "::error::K8S_KUBECONFIG decoded, but it has no current-context. Re-create it as base64 of a full kubeconfig."
+            exit 1
+          fi
+          kubectl config view --minify -o jsonpath='cluster server: {.clusters[0].cluster.server}{"\n"}'
 
       - name: Point the Deployment at the new image
         env:
