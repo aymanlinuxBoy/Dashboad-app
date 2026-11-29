@@ -76,7 +76,15 @@ jobs:
             echo "::error::Secret K8S_KUBECONFIG is empty or not available to this job."
             exit 1
           fi
-          printf '%s' "$KUBECONFIG_B64" | base64 -d > "$HOME/.kube/config"
+          # Accept the secret as a plain kubeconfig or as base64 of one.
+          if printf '%s' "$KUBECONFIG_B64" | grep -q '^apiVersion:'; then
+            printf '%s\n' "$KUBECONFIG_B64" > "$HOME/.kube/config"
+          else
+            if ! printf '%s' "$KUBECONFIG_B64" | tr -d ' \t\r\n"'"'" | base64 -d > "$HOME/.kube/config" 2>/dev/null; then
+              echo "::error::K8S_KUBECONFIG is neither a plain kubeconfig nor valid base64. Re-create the secret."
+              exit 1
+            fi
+          fi
           chmod 600 "$HOME/.kube/config"
           # Fails here, with a clear message, if the decoded file is not a usable kubeconfig.
           if ! kubectl config current-context >/dev/null 2>&1; then
