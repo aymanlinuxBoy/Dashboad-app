@@ -930,6 +930,16 @@ class Kube:
                 'events': events, 'eventsError': events_error,
                 'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
 
+    def namespace_names(self):
+        """Namespace names only: one cheap call, cached for five minutes. The logs tab uses this
+        for its namespace list, so it doesn't wait on the full Kubernetes overview."""
+        return self._cached('namespaceNames', 300, self._namespace_names_now)
+
+    def _namespace_names_now(self):
+        items = self._run(['get', 'namespaces', '-o', 'json']).get('items', [])
+        return {'namespaces': sorted(n['metadata']['name'] for n in items),
+                'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+
     def snapshot(self):
         return self._cached('snapshot', 30, self._snapshot_now)
 
@@ -1361,6 +1371,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.respond_json(200, self.server.kube_views[view].snapshot())
             except Exception:
                 self.respond_json(502, {'error': 'Kubernetes data unavailable. Check kubectl and the context.'})
+        elif path == '/api/namespaces':
+            view = self._view()
+            if view is None:
+                self.respond_json(400, {'error': 'Unknown cluster.'})
+                return
+            try:
+                self.respond_json(200, self.server.kube_views[view].namespace_names())
+            except Exception:
+                self.respond_json(502, {'error': 'Namespace list unavailable. Check kubectl access to the cluster.'})
         elif path == '/api/workloads-health':
             view = self._view()
             if view is None:
