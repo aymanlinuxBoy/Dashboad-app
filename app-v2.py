@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -249,6 +250,8 @@ class KubeError(Exception):
 
 
 DEFAULT_THRESHOLDS = {'notReadyMinutes': 5, 'recentRestartWindowMinutes': 60, 'restartWarnAt': 3}
+# Parallel kubectl calls per page load. Bounded so one refresh never starts dozens of processes.
+KUBECTL_WORKERS = 5
 
 
 DASHBOARD_CONFIG_DEFAULT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'config', 'dashboard.json')
@@ -903,12 +906,19 @@ class Kube:
                 errors[name] = str(e)
                 return default
 
-        nodes_raw = safe('nodes', ['get', 'nodes', '-o', 'json'], {'items': []}).get('items', [])
-        pods_raw = safe('pods', ['get', 'pods', '-A', '-o', 'json'], {'items': []}).get('items', [])
-        node_metrics = safe('nodeMetrics', ['get', '--raw', '/apis/metrics.k8s.io/v1beta1/nodes'],
-                            {'items': []}).get('items', [])
-        pod_metrics = safe('podMetrics', ['get', '--raw', '/apis/metrics.k8s.io/v1beta1/pods'],
-                           {'items': []}).get('items', [])
+        calls = {
+            'nodes': ['get', 'nodes', '-o', 'json'],
+            'pods': ['get', 'pods', '-A', '-o', 'json'],
+            'nodeMetrics': ['get', '--raw', '/apis/metrics.k8s.io/v1beta1/nodes'],
+            'podMetrics': ['get', '--raw', '/apis/metrics.k8s.io/v1beta1/pods'],
+            'namespaces': ['get', 'namespaces', '-o', 'json'],
+        }
+        # The calls are independent, so they run in parallel: the wait is about the slowest one.
+        with ThreadPoolExecutor(max_workers=KUBECTL_WORKERS) as pool:
+            futures = {name: pool.submit(safe, name, args, {'items': []}) for name, args in calls.items()}
+            got = {name: f.result().get('items', []) for name, f in futures.items()}
+        nodes_raw, pods_raw = got['nodes'], got['pods']
+        node_metrics, pod_metrics = got['nodeMetrics'], got['podMetrics']
 
         node_use = {m['metadata']['name']: m.get('usage', {}) for m in node_metrics}
         pods_per_node = {}
@@ -977,7 +987,7 @@ class Kube:
                 'gpuRequest': int(req_gpu),
             })
 
-        ns_raw = safe('namespaces', ['get', 'namespaces', '-o', 'json'], {'items': []}).get('items', [])
+        ns_raw = got['namespaces']
         all_pods = [{'namespace': p['metadata'].get('namespace'), 'name': p['metadata'].get('name'),
                      'phase': p.get('status', {}).get('phase'), 'node': p.get('spec', {}).get('nodeName'),
                      'restarts': sum(cs.get('restartCount', 0)
@@ -1049,15 +1059,25 @@ class Kube:
         if ns_list_error:
             errors['_namespaceList'] = ns_list_error + ' (could not pre-check which namespaces exist)'
 
+        def fetch(ns):
+            try:
+                return ns, self._run(['get', 'deployments,statefulsets,daemonsets,pods',
+                                      '-n', ns, '-o', 'json']).get('items', []), None
+            except KubeError as e:
+                return ns, None, str(e)
+
+        present = [ns for ns in namespaces if existing_ns is None or ns in existing_ns]
+        # One kubectl call per namespace, run in parallel; results come back in input order.
+        with ThreadPoolExecutor(max_workers=KUBECTL_WORKERS) as pool:
+            fetched = {ns: (items, err) for ns, items, err in pool.map(fetch, present)}
+
         for ns in namespaces:
             if existing_ns is not None and ns not in existing_ns:
                 not_found.append(ns)
                 continue
-            try:
-                items = self._run(['get', 'deployments,statefulsets,daemonsets,pods',
-                                   '-n', ns, '-o', 'json']).get('items', [])
-            except KubeError as e:
-                errors[ns] = str(e)
+            items, err = fetched[ns]
+            if err is not None:
+                errors[ns] = err
                 continue
 
             pods_in_ns = [i for i in items if i.get('kind') == 'Pod']

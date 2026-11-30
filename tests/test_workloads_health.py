@@ -175,6 +175,25 @@ class WorkloadsHealth(unittest.TestCase):
         self.assertEqual(result['errors'], {})
         self.assertTrue(result['workloads'])
 
+    def test_namespace_calls_run_in_parallel(self):
+        import time
+
+        class SlowKube(FakeKube):
+            def _run(self, args):
+                if args[:2] != ['get', 'namespaces']:
+                    time.sleep(0.3)  # each kubectl call takes 0.3s, like a slow cluster
+                return super()._run(args)
+
+        names = ['n%d' % i for i in range(7)]
+        kube = SlowKube(names, {n: self.items for n in names}, existing=names)
+        started = time.monotonic()
+        result = kube.workloads_health(names, app.DEFAULT_THRESHOLDS)
+        elapsed = time.monotonic() - started
+        # Sequential would be 7 * 0.3 = 2.1s; with 5 workers it is two rounds, about 0.6s.
+        self.assertLess(elapsed, 1.5, 'namespace calls look sequential (%.2fs)' % elapsed)
+        self.assertEqual(len(result['workloads']), 7 * 2)  # same results as sequential
+        self.assertEqual(result['errors'], {})
+
     def test_one_failing_namespace_does_not_blank_the_others(self):
         kube = FakeKube(['ns1', 'ns2'], {'ns1': self.items}, existing=['ns1', 'ns2'])
         result = kube.workloads_health(['ns1', 'ns2'], app.DEFAULT_THRESHOLDS)
