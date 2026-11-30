@@ -6,6 +6,7 @@ import importlib.util
 import json
 import os
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -199,6 +200,60 @@ class WorkloadsHealth(unittest.TestCase):
         result = kube.workloads_health(['ns1', 'ns2'], app.DEFAULT_THRESHOLDS)
         self.assertIn('ns2', result['errors'])
         self.assertTrue(result['workloads'])
+
+
+class StaleWhileRevalidate(unittest.TestCase):
+    def setUp(self):
+        self.kube = app.Kube('kubectl', 'test')
+        self.calls = []
+
+    def compute(self, value, delay=0.0, fail=False):
+        def f():
+            import time as _t
+            self.calls.append(value)
+            _t.sleep(delay)
+            if fail:
+                raise RuntimeError('boom')
+            return value
+        return f
+
+    def wait_idle(self, key, timeout=2.0):
+        import time as _t
+        end = _t.monotonic() + timeout
+        while key in self.kube._swr_busy and _t.monotonic() < end:
+            _t.sleep(0.01)
+
+    def test_first_load_computes_and_waits(self):
+        self.assertEqual(self.kube._cached('k', 30, self.compute('v1')), 'v1')
+        self.assertEqual(self.calls, ['v1'])
+
+    def test_fresh_entry_does_not_recompute(self):
+        self.kube._cached('k', 30, self.compute('v1'))
+        self.assertEqual(self.kube._cached('k', 30, self.compute('v2')), 'v1')
+        self.assertEqual(self.calls, ['v1'])
+
+    def test_stale_entry_returns_at_once_and_refreshes_in_background(self):
+        self.kube._cached('k', 0, self.compute('v1'))  # ttl 0: already stale
+        started = time.monotonic()
+        got = self.kube._cached('k', 0, self.compute('v2', delay=0.5))
+        self.assertLess(time.monotonic() - started, 0.2, 'stale read must not wait for the refresh')
+        self.assertEqual(got, 'v1')
+        self.wait_idle('k')
+        self.assertEqual(self.kube._swr['k'][1], 'v2')
+
+    def test_only_one_background_refresh_per_key(self):
+        self.kube._cached('k', 0, self.compute('v1'))
+        for _ in range(5):
+            self.kube._cached('k', 0, self.compute('vX', delay=0.3))
+        self.wait_idle('k')
+        self.assertEqual(self.calls.count('vX'), 1)
+
+    def test_failed_background_refresh_keeps_previous_value(self):
+        self.kube._cached('k', 0, self.compute('v1'))
+        self.kube._cached('k', 0, self.compute('v2', fail=True))
+        self.wait_idle('k')
+        self.assertEqual(self.kube._swr['k'][1], 'v1')
+        self.assertNotIn('k', self.kube._swr_busy)
 
 
 if __name__ == '__main__':

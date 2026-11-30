@@ -7,6 +7,7 @@ import math
 import os
 import shutil
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -348,6 +349,7 @@ class Kube:
     def __init__(self, kubectl, context):
         self.kubectl, self.context = kubectl, context
         self._cache = None
+        self._swr, self._swr_lock, self._swr_busy = {}, threading.Lock(), set()
 
     def _run(self, args):
         cmd = [self.kubectl, '--context', self.context, '--request-timeout=15s'] + args
@@ -373,6 +375,39 @@ class Kube:
             return json.loads(p.stdout)
         except ValueError:
             raise KubeError('kubectl returned non-JSON output')
+
+    def _cached(self, key, ttl, compute):
+        """Stale-while-revalidate cache, one entry per key.
+
+        A fresh entry (younger than ttl seconds) is returned as it is. A stale entry is returned
+        at once while one background thread recomputes it, so a page load does not wait on kubectl
+        once a value exists. Only the very first load for a key waits. If a background refresh
+        fails, the previous value stays in place."""
+        entry = self._swr.get(key)
+        if entry and time.monotonic() - entry[0] < ttl:
+            return entry[1]
+        if entry is None:  # nothing cached yet: compute now, this is the only wait
+            value = compute()
+            with self._swr_lock:
+                self._swr[key] = (time.monotonic(), value)
+            return value
+        with self._swr_lock:
+            start = key not in self._swr_busy
+            if start:
+                self._swr_busy.add(key)
+        if start:
+            def refresh():
+                try:
+                    value = compute()
+                    with self._swr_lock:
+                        self._swr[key] = (time.monotonic(), value)
+                except Exception:
+                    pass  # keep the previous value; the next request tries again
+                finally:
+                    with self._swr_lock:
+                        self._swr_busy.discard(key)
+            threading.Thread(target=refresh, daemon=True).start()
+        return entry[1]
 
     @staticmethod
     def _pct(used, total):
@@ -609,8 +644,10 @@ class Kube:
         """Disks, volumes, pods and network from Prometheus (node-exporter, kubelet, cAdvisor),
         joined with PVC/PV objects and Longhorn replicas from the API. Read-only.
         Rates use 5-minute windows. Pod-to-disk I/O comes from cAdvisor's device label."""
-        if getattr(self, '_storage_cache', None) and time.monotonic() - self._storage_cache[0] < 25:
-            return self._storage_cache[1]
+        return self._cached('storage', 60, self._storage_now)
+
+    def _storage_now(self):
+        """The uncached build behind storage()."""
         errors = {}
 
         def query(section, expr):
@@ -856,7 +893,6 @@ class Kube:
             'pods': pods[:20],
             'errors': errors,
         }
-        self._storage_cache = (time.monotonic(), data)
         return data
 
     def pod_detail(self, namespace, name):
@@ -895,8 +931,9 @@ class Kube:
                 'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
 
     def snapshot(self):
-        if self._cache and time.monotonic() - self._cache[0] < 25:
-            return self._cache[1]
+        return self._cached('snapshot', 30, self._snapshot_now)
+
+    def _snapshot_now(self):
         errors = {}
 
         def safe(name, args, default):
@@ -997,7 +1034,6 @@ class Kube:
                   'context': self.context, 'nodes': nodes, 'pods': pods, 'errors': errors,
                   'namespaces': sorted(n['metadata']['name'] for n in ns_raw),
                   'allPods': all_pods}
-        self._cache = (time.monotonic(), result)
         return result
 
     SEV_RANK = {'info': 0, 'warning': 1, 'critical': 2}
@@ -1038,9 +1074,10 @@ class Kube:
         at once); a namespace that doesn't exist, or fails for any other reason, is skipped
         and recorded, and the rest continue -- one bad namespace never blanks the others."""
         namespaces = sorted(set(namespaces))
-        cached = getattr(self, '_wh_cache', None)
-        if cached and cached[0] == tuple(namespaces) and time.monotonic() - cached[1] < 25:
-            return cached[2]
+        return self._cached(('workloads', tuple(namespaces)), 30,
+                            lambda: self._workloads_now(namespaces, thresholds))
+
+    def _workloads_now(self, namespaces, thresholds):
 
         now = datetime.now(timezone.utc)
         not_ready_cutoff = timedelta(minutes=thresholds.get('notReadyMinutes', 5))
@@ -1178,7 +1215,6 @@ class Kube:
                   'namespaces': namespaces, 'notFound': not_found, 'errors': errors,
                   'workloads': sorted(workloads, key=lambda w: (w['namespace'], w['kind'], w['name'])),
                   'warnings': warnings}
-        self._wh_cache = (tuple(namespaces), time.monotonic(), result)
         return result
 
 
