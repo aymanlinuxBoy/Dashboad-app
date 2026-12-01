@@ -188,7 +188,8 @@ dialog::backdrop{background:rgba(5,10,20,.55)}
 <div id="tab-k8sres" role="tabpanel" hidden><section class="panel"><h2>Kubernetes resources · <select id="wcluster" aria-label="Cluster" style="font-size:14px"><option value="downstream">GPU cluster (downstream)</option><option value="upstream">Control plane (upstream)</option></select></h2>
 <p id="whUpdated">Waiting for workload data…</p>
 <div id="whBanner" role="alert" hidden style="margin:12px 0;padding:10px 12px;border:1px solid var(--warn);border-radius:8px;color:var(--warn);background:var(--chip)"></div>
-<div class="cards" id="whSummary" style="grid-template-columns:repeat(4,1fr);margin:14px 0"></div>
+<div class="cards" id="whSummary" style="grid-template-columns:repeat(3,1fr);margin:14px 0"></div>
+<div class="controls" style="margin-top:12px"><label for="whNs" class="muted">Namespace</label><select id="whNs" aria-label="Namespace" style="max-width:280px"><option value="">All namespaces</option></select><span id="whFilterNote" class="muted"></span><button id="whClear" hidden>Clear filters</button></div>
 <div class="table-wrap" style="margin-top:12px"><table><thead><tr><th>Namespace / Pod</th><th>Kind</th><th>Name / Node</th><th>Desired</th><th>Current</th><th>Updated / Restarts</th><th>Rollout / Phase</th><th>Status</th></tr></thead><tbody id="whRows"></tbody></table></div>
 <div id="whMsg" class="muted" style="margin-top:12px"></div></section></div>
 
@@ -204,7 +205,7 @@ dialog::backdrop{background:rgba(5,10,20,.55)}
 <footer>Scope: every project visible to this Run:ai identity. Counts describe the records loaded from the API. The Kubernetes and log views read the GPU cluster directly.</footer>
 </main><script>
 let records=[],metrics=null,kubeData={allPods:[]},busy=false,viewCluster='downstream';
-let whData=null,whExpanded=new Set();
+let whData=null,whExpanded=new Set(),whFilter={ns:'',status:''};
 const el=id=>document.getElementById(id);
 // True only if the named Metrics subtab is the one actually on screen right now -- avoids
 // firing its fetch when the user is on a different subtab or a different top-level tab.
@@ -315,27 +316,50 @@ async function loadKube(){try{const r=await fetch('/api/kubernetes?'+new URLSear
 function whSevBadge(sev){const map={critical:['Critical','critical'],warning:['Warning','warn'],info:['Info','info']};const pick=map[sev]||['Healthy','healthy'];return `<span class="status ${pick[1]}">${pick[0]}</span>`}
 function whKey(w){return w.namespace+'/'+w.kind+'/'+w.name}
 function toggleWh(key){if(whExpanded.has(key))whExpanded.delete(key);else whExpanded.add(key);renderWorkloadsHealth(whData)}
+const WH_STATUS={
+  down:{label:'Workloads down',sub:'desired > 0, 0 ready',test:w=>w.desired>0&&w.current===0},
+  critical:{label:'Critical pod issues',sub:'crash loops, image errors, OOM',
+    test:w=>w.severity==='critical'||(w.pods||[]).some(p=>p.severity==='critical')},
+  warn:{label:'Pod warnings',sub:'not ready or restarting',
+    test:w=>w.severity==='warning'||(w.pods||[]).some(p=>p.severity==='warning')}
+};
+// Namespace filter first, then the status filter (if one is picked).
+function whInNamespace(data){return (data.workloads||[]).filter(w=>!whFilter.ns||w.namespace===whFilter.ns)}
+function whVisible(list){return whFilter.status?list.filter(WH_STATUS[whFilter.status].test):list}
+function whCard(key,value,active){
+  const c=WH_STATUS[key];
+  return `<div class="card" role="button" tabindex="0" data-status="${key}" aria-pressed="${active}" style="cursor:pointer;${active?'outline:2px solid var(--accent)':''}"><div class="label">${c.label}</div><div class="number">${value}</div><div class="sub">${c.sub}</div></div>`;
+}
 function renderWhSummary(data){
-  const counts={critical:0,warning:0,info:0};
-  for(const w of data.warnings||[])counts[w.severity]=(counts[w.severity]||0)+1;
-  const down=(data.workloads||[]).filter(w=>w.desired>0&&w.current===0).length;
-  el('whSummary').innerHTML=[
-    card('Workloads down',down,'desired > 0, 0 ready'),
-    card('Critical pod issues',counts.critical||0,'crash loops, image errors, OOM'),
-    card('Pod warnings',counts.warning||0,'not ready or restarting'),
-    card('Namespaces skipped',(data.notFound||[]).length,(data.notFound||[]).join(', ')||'none'),
-  ].join('')
+  const list=whInNamespace(data);
+  el('whSummary').innerHTML=Object.keys(WH_STATUS).map(k=>whCard(k,list.filter(WH_STATUS[k].test).length,whFilter.status===k)).join('');
+}
+function toggleWhStatus(key){whFilter.status=whFilter.status===key?'':key;renderWorkloadsHealth(whData)}
+function renderWhFilters(data){
+  const sel=el('whNs');
+  const names=(data.namespaces||[]).slice().sort();
+  if(whFilter.ns&&!names.includes(whFilter.ns))whFilter.ns='';
+  sel.replaceChildren(new Option('All namespaces',''));
+  for(const n of names)sel.add(new Option(n,n));
+  sel.value=whFilter.ns;
+  const parts=[];
+  if(whFilter.ns)parts.push('namespace '+whFilter.ns);
+  if(whFilter.status)parts.push(WH_STATUS[whFilter.status].label.toLowerCase());
+  el('whFilterNote').textContent=parts.length?'Showing: '+parts.join(' · '):'';
+  el('whClear').hidden=!parts.length;
 }
 function renderWorkloadsHealth(data){
   whData=data;
   const banner=el('whBanner');
   banner.hidden=!data.configError;
   banner.textContent=data.configError||'';
+  renderWhFilters(data);
   renderWhSummary(data);
   el('whUpdated').textContent='Last refresh: '+new Date(data.updatedAt).toLocaleString();
   const tb=el('whRows');tb.replaceChildren();
-  const list=data.workloads||[];
-  if(!list.length){addRow(tb,['No workloads found in the configured namespaces']);}
+  const inNs=whInNamespace(data);
+  const list=whVisible(inNs);
+  if(!list.length){addRow(tb,[inNs.length?'No workloads match this filter':'No workloads found in the configured namespaces']);}
   for(const w of list){
     const key=whKey(w),open=whExpanded.has(key);
     const tr=document.createElement('tr');tr.className='clickable';tr.tabIndex=0;
@@ -460,7 +484,7 @@ document.querySelectorAll('.subtab').forEach(b=>b.addEventListener('click',()=>s
 el('search').addEventListener('input',render);
 el('phase').addEventListener('change',render);
 el('project').addEventListener('change',()=>{render();renderStatus()});
-el('refresh').addEventListener('click',refresh);el('kcluster').addEventListener('change',e=>setCluster(e.target.value));el('lcluster').addEventListener('change',e=>setCluster(e.target.value));el('scluster').addEventListener('change',e=>setCluster(e.target.value));el('wcluster').addEventListener('change',e=>setCluster(e.target.value));
+el('refresh').addEventListener('click',refresh);el('kcluster').addEventListener('change',e=>setCluster(e.target.value));el('lcluster').addEventListener('change',e=>setCluster(e.target.value));el('scluster').addEventListener('change',e=>setCluster(e.target.value));el('wcluster').addEventListener('change',e=>setCluster(e.target.value));el('whNs').addEventListener('change',e=>{whFilter.ns=e.target.value;if(whData)renderWorkloadsHealth(whData)});el('whClear').addEventListener('click',()=>{whFilter={ns:'',status:''};if(whData)renderWorkloadsHealth(whData)});el('whSummary').addEventListener('click',e=>{const c=e.target.closest('[data-status]');if(c)toggleWhStatus(c.dataset.status)});el('whSummary').addEventListener('keydown',e=>{const c=e.target.closest('[data-status]');if(c&&e.key==='Enter')toggleWhStatus(c.dataset.status)});
 el('logq').addEventListener('input',scheduleLogs);el('logns').addEventListener('change',scheduleLogs);el('logrefresh').addEventListener('click',loadLogs);
 el('avlevel').addEventListener('change',loadAvailability);el('avdays').addEventListener('change',loadAvailability);
 setInterval(()=>{if(el('auto').checked){refresh();loadMetrics();if(subVisible('gpu'))loadGpu();if(subVisible('kubernetes'))loadKube();if(subVisible('storage'))loadStorage();if(subVisible('uptime'))loadAvailability();if(!el('tab-logs').hidden)loadLogs();if(!el('tab-k8sres').hidden)loadWorkloadsHealth();if(el('podDialog').open){loadPodDetail();loadPodLogs()}}},30000);
