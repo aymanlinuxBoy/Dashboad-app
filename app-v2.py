@@ -67,6 +67,8 @@ class Runai(StaleCache):
         self._ids, self._cache = {}, None
         self._init_cache()
         self._auth_lock = threading.Lock()
+        self._good = {}  # last successful value per metrics section, shown when a refresh fails
+        self._sem = threading.BoundedSemaphore(3)  # at most 3 Run:ai requests at a time
 
     def authenticate(self):
         body = urlencode({'grant_type': 'client_credentials', 'client_id': self.client_id,
@@ -87,7 +89,7 @@ class Runai(StaleCache):
             req = Request(self.base + path,
                           headers={'Authorization': 'Bearer ' + self.token, 'Accept': 'application/json'})
             try:
-                with urlopen(req, timeout=20) as r:
+                with self._sem, urlopen(req, timeout=20) as r:
                     return json.load(r)
             except HTTPError as e:
                 if e.code == 401 and attempt == 0:
@@ -219,13 +221,17 @@ class Runai(StaleCache):
 
         def run(name, fn):
             try:
-                sections[name] = fn()
+                sections[name] = self._good[name] = fn()
+                return
             except HTTPError as e:
                 errors[name] = 'Run:ai returned HTTP %s' % e.code
             except (URLError, TimeoutError):
                 errors[name] = 'Cannot reach Run:ai'
             except Exception:
                 errors[name] = 'Unexpected response shape'
+            if name in self._good:  # keep the last good value, and say it is stale
+                sections[name] = self._good[name]
+                errors[name] += ' (showing the last successful value)'
 
         def workloads():
             out = {t: self._scalar(self._get('/api/v1/workloads/telemetry?' + urlencode({'telemetryType': t})))

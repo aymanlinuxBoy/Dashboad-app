@@ -290,5 +290,29 @@ class CachedClients(unittest.TestCase):
             app.Kube('kubectl', 'test').availability(35, 'bogus')
 
 
+class MetricsFallback(unittest.TestCase):
+    def test_failed_section_keeps_last_good_value(self):
+        api = app.Runai('id', 'secret', 'http://x')
+        state = {'fail': False}
+
+        def get(path):
+            if state['fail']:
+                raise TimeoutError('slow')
+            return {'measurements': [], 'values': [{'value': 2}]}
+
+        api._get = get
+        api._cluster_uuid = lambda: 'u'
+        api._cluster = lambda: {'name': 'c', 'version': '1'}
+        api._gpu_inventory = lambda: {'byType': [], 'nodes': []}
+        api._paged = lambda path, key, **kw: []
+
+        good = api._metrics_now(None)          # every section works
+        self.assertEqual(good['errors'], {})
+        state['fail'] = True
+        bad = api._metrics_now(None)           # Run:ai now times out
+        self.assertEqual(bad['sections']['nodes'], good['sections']['nodes'])
+        self.assertIn('showing the last successful value', bad['errors']['nodes'])
+
+
 if __name__ == '__main__':
     unittest.main()
