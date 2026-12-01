@@ -20,11 +20,53 @@ from urllib.error import HTTPError, URLError
 
 BASE = 'https://runai-poc-integrant.duckdns.org'
 
-class Runai:
+class StaleCache:
+    """Shared stale-while-revalidate cache, used by the Run:ai and Kubernetes clients."""
+
+    def _init_cache(self):
+        self._swr, self._swr_lock, self._swr_busy = {}, threading.Lock(), set()
+
+    def _cached(self, key, ttl, compute):
+        """Stale-while-revalidate cache, one entry per key.
+
+        A fresh entry (younger than ttl seconds) is returned as it is. A stale entry is returned
+        at once while one background thread recomputes it, so a page load does not wait on kubectl
+        once a value exists. Only the very first load for a key waits. If a background refresh
+        fails, the previous value stays in place."""
+        entry = self._swr.get(key)
+        if entry and time.monotonic() - entry[0] < ttl:
+            return entry[1]
+        if entry is None:  # nothing cached yet: compute now, this is the only wait
+            value = compute()
+            with self._swr_lock:
+                self._swr[key] = (time.monotonic(), value)
+            return value
+        with self._swr_lock:
+            start = key not in self._swr_busy
+            if start:
+                self._swr_busy.add(key)
+        if start:
+            def refresh():
+                try:
+                    value = compute()
+                    with self._swr_lock:
+                        self._swr[key] = (time.monotonic(), value)
+                except Exception:
+                    pass  # keep the previous value; the next request tries again
+                finally:
+                    with self._swr_lock:
+                        self._swr_busy.discard(key)
+            threading.Thread(target=refresh, daemon=True).start()
+        return entry[1]
+
+
+class Runai(StaleCache):
     def __init__(self, client_id, secret, base_url=BASE):
         self.client_id, self.secret, self.base = client_id, secret, base_url
         self.token, self.until = None, 0
         self._ids, self._cache = {}, None
+        self._init_cache()
+        self._auth_lock = threading.Lock()
 
     def authenticate(self):
         body = urlencode({'grant_type': 'client_credentials', 'client_id': self.client_id,
@@ -39,7 +81,9 @@ class Runai:
     def _get(self, path):
         for attempt in range(2):
             if not self.token or time.monotonic() >= self.until:
-                self.authenticate()
+                with self._auth_lock:  # parallel requests must not each fetch a token
+                    if not self.token or time.monotonic() >= self.until:
+                        self.authenticate()
             req = Request(self.base + path,
                           headers={'Authorization': 'Bearer ' + self.token, 'Accept': 'application/json'})
             try:
@@ -160,8 +204,10 @@ class Runai:
         return self._ids[key]
 
     def metrics(self, projects):
-        if self._cache and time.monotonic() - self._cache[0] < 25:
-            return self._cache[1]
+        key = ('metrics', tuple(sorted(projects)) if projects is not None else None)
+        return self._cached(key, 30, lambda: self._metrics_now(projects))
+
+    def _metrics_now(self, projects):
         now = time.time()
         window = {'start': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now - 3600)),
                   'end': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now)), 'numberOfSamples': 12}
@@ -212,16 +258,14 @@ class Runai:
             c = self._cluster()
             return {'name': c.get('name'), 'version': c.get('version')}
 
-        run('cluster', cluster_info)
-        run('gpuNodes', self._gpu_inventory)
-        run('workloads', workloads)
-        run('nodes', nodes)
-        run('clusterUtilization', cluster)
-        run('projectQuota', projects_quota)
-        result = {'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now)), 'window': window,
-                  'sections': sections, 'errors': errors}
-        self._cache = (time.monotonic(), result)
-        return result
+        # The sections do not depend on each other, so they run in parallel (see KUBECTL_WORKERS).
+        jobs = [('cluster', cluster_info), ('gpuNodes', self._gpu_inventory), ('workloads', workloads),
+                ('nodes', nodes), ('clusterUtilization', cluster), ('projectQuota', projects_quota)]
+        with ThreadPoolExecutor(max_workers=KUBECTL_WORKERS) as pool:
+            for f in [pool.submit(run, name, fn) for name, fn in jobs]:
+                f.result()
+        return {'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now)), 'window': window,
+                'sections': sections, 'errors': errors}
 
 _UNITS = [('Ki', 1024), ('Mi', 1024**2), ('Gi', 1024**3), ('Ti', 1024**4),
           ('k', 1e3), ('M', 1e6), ('G', 1e9), ('T', 1e12), ('m', 1e-3), ('n', 1e-9)]
@@ -342,14 +386,14 @@ class DashboardConfig:
         return self.get()['thresholds']
 
 
-class Kube:
+class Kube(StaleCache):
     """Read-only Kubernetes access through the user's kubectl and kubeconfig.
     Only 'get' calls are made; access is limited by the kubeconfig's RBAC."""
 
     def __init__(self, kubectl, context):
         self.kubectl, self.context = kubectl, context
         self._cache = None
-        self._swr, self._swr_lock, self._swr_busy = {}, threading.Lock(), set()
+        self._init_cache()
 
     def _run(self, args):
         cmd = [self.kubectl, '--context', self.context, '--request-timeout=15s'] + args
@@ -375,39 +419,6 @@ class Kube:
             return json.loads(p.stdout)
         except ValueError:
             raise KubeError('kubectl returned non-JSON output')
-
-    def _cached(self, key, ttl, compute):
-        """Stale-while-revalidate cache, one entry per key.
-
-        A fresh entry (younger than ttl seconds) is returned as it is. A stale entry is returned
-        at once while one background thread recomputes it, so a page load does not wait on kubectl
-        once a value exists. Only the very first load for a key waits. If a background refresh
-        fails, the previous value stays in place."""
-        entry = self._swr.get(key)
-        if entry and time.monotonic() - entry[0] < ttl:
-            return entry[1]
-        if entry is None:  # nothing cached yet: compute now, this is the only wait
-            value = compute()
-            with self._swr_lock:
-                self._swr[key] = (time.monotonic(), value)
-            return value
-        with self._swr_lock:
-            start = key not in self._swr_busy
-            if start:
-                self._swr_busy.add(key)
-        if start:
-            def refresh():
-                try:
-                    value = compute()
-                    with self._swr_lock:
-                        self._swr[key] = (time.monotonic(), value)
-                except Exception:
-                    pass  # keep the previous value; the next request tries again
-                finally:
-                    with self._swr_lock:
-                        self._swr_busy.discard(key)
-            threading.Thread(target=refresh, daemon=True).start()
-        return entry[1]
 
     @staticmethod
     def _pct(used, total):
