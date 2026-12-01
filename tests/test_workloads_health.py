@@ -256,5 +256,39 @@ class StaleWhileRevalidate(unittest.TestCase):
         self.assertNotIn('k', self.kube._swr_busy)
 
 
+class CachedClients(unittest.TestCase):
+    def test_runai_workload_list_is_cached(self):
+        api = app.Runai('id', 'secret', 'http://x')
+        calls = []
+        api._all_workloads = lambda: calls.append(1) or [
+            {'id': 'w1', 'name': 'a', 'projectName': 'p', 'phase': 'Running'}]
+        first = api.workloads(None)
+        second = api.workloads(None)
+        self.assertEqual(first, second)
+        self.assertEqual(len(calls), 1, 'second call should come from the cache')
+
+    def test_availability_is_cached_per_window(self):
+        kube = app.Kube('kubectl', 'test')
+        counts = {'range': 0}
+
+        def fake_range(expr, start, end, step):
+            counts['range'] += 1
+            return []
+
+        kube._prom_range = fake_range
+        kube._prom = lambda expr: []
+        kube._prom_retention_seconds = lambda: 864000
+        kube.availability(35, 'vm')
+        after_first = counts['range']
+        kube.availability(35, 'vm')
+        self.assertEqual(counts['range'], after_first, 'repeat call should not query Prometheus again')
+        kube.availability(7, 'vm')  # a different window is a different cache entry
+        self.assertGreater(counts['range'], after_first)
+
+    def test_availability_rejects_unknown_level(self):
+        with self.assertRaises(ValueError):
+            app.Kube('kubectl', 'test').availability(35, 'bogus')
+
+
 if __name__ == '__main__':
     unittest.main()

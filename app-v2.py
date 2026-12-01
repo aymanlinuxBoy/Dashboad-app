@@ -116,6 +116,10 @@ class Runai(StaleCache):
         return out
 
     def workloads(self, projects):
+        key = ('workloads', tuple(sorted(projects)) if projects is not None else None)
+        return self._cached(key, 30, lambda: self._workloads_now(projects))
+
+    def _workloads_now(self, projects):
         rows = self._all_workloads()
         return [{'id': str(w.get('id') or 'Unknown'), 'name': str(w.get('name') or 'Unknown'),
                  'projectName': str(w.get('projectName') or 'Unknown'), 'phase': str(w.get('phase') or 'Unknown'),
@@ -533,6 +537,13 @@ class Kube(StaleCache):
     UNAME_EXPR = 'node_uname_info{job="node-exporter"}'
 
     def availability(self, days=35, level='vm'):
+        """Cached for 60 seconds per window and level; see _availability_now."""
+        if level not in ('vm', 'kubernetes'):
+            raise ValueError('level must be vm or kubernetes')
+        days = max(1, min(365, int(days)))
+        return self._cached(('availability', level, days), 60, lambda: self._availability_now(days, level))
+
+    def _availability_now(self, days=35, level='vm'):
         """Per-node uptime and downtime over the window, bucketed by UTC week and month.
 
         Each step [t, t+step) contributes its time to uptime and downtime in proportion to the
@@ -549,20 +560,27 @@ class Kube(StaleCache):
             expr = 'avg_over_time(%s[%ds])' % (self.VM_EXPR, step)
         else:
             expr = self.K8S_READY_EXPR
-        try:
-            series = self._prom_range(expr, start, end, step)
-            boots = self._prom_range(self.BOOT_EXPR, start, end, step) if level == 'vm' else []
-            names = {}
-            if level == 'vm':
-                for s in self._prom(self.UNAME_EXPR):
-                    m = s.get('metric', {})
-                    names[m.get('instance')] = m.get('nodename') or m.get('instance')
-        except (KubeError, ValueError, KeyError, TypeError, OSError):
-            return {'error': 'Prometheus query failed or Prometheus is not reachable'}
-        try:
-            retention = self._prom_retention_seconds()
-        except (KubeError, ValueError, KeyError, TypeError, OSError):
-            retention, errors['retention'] = None, 'Could not read the Prometheus retention setting'
+        # The queries do not depend on each other, so they run in parallel. Retention changes
+        # almost never, so it is cached for an hour.
+        with ThreadPoolExecutor(max_workers=KUBECTL_WORKERS) as pool:
+            f_series = pool.submit(self._prom_range, expr, start, end, step)
+            f_boots = pool.submit(self._prom_range, self.BOOT_EXPR, start, end, step) if level == 'vm' else None
+            f_names = pool.submit(self._prom, self.UNAME_EXPR) if level == 'vm' else None
+            f_retention = pool.submit(self._cached, 'promRetention', 3600, self._prom_retention_seconds)
+            try:
+                series = f_series.result()
+                boots = f_boots.result() if f_boots else []
+                names = {}
+                if f_names:
+                    for s in f_names.result():
+                        m = s.get('metric', {})
+                        names[m.get('instance')] = m.get('nodename') or m.get('instance')
+            except (KubeError, ValueError, KeyError, TypeError, OSError):
+                return {'error': 'Prometheus query failed or Prometheus is not reachable'}
+            try:
+                retention = f_retention.result()
+            except (KubeError, ValueError, KeyError, TypeError, OSError):
+                retention, errors['retention'] = None, 'Could not read the Prometheus retention setting'
 
         def key_of(metric):
             # VM level keys by instance (ip:port); Kubernetes level keys by the node label.
