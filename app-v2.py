@@ -687,7 +687,8 @@ class Kube(StaleCache):
 
         def query(section, expr):
             try:
-                return self._prom(expr)
+                fut = prom_futs.get(expr)
+                return fut.result() if fut else self._prom(expr)
             except (KubeError, ValueError, KeyError, TypeError, OSError):
                 errors[section] = 'Prometheus query failed or Prometheus is not reachable'
                 return []
@@ -724,7 +725,8 @@ class Kube(StaleCache):
 
         def kube_items(section, args, optional=False):
             try:
-                return self._run(args).get('items', [])
+                fut = kube_futs.get(tuple(args))
+                return (fut.result() if fut else self._run(args)).get('items', [])
             except KubeError as e:
                 if not optional:
                     errors[section] = str(e)
@@ -732,6 +734,40 @@ class Kube(StaleCache):
 
         def ip_of(instance):
             return instance.rsplit(':', 1)[0]
+
+        # Node-level and pod-level filters, defined before the nodes call so the prefetch can use them.
+        dev = 'device!~"loop.*|sr[0-9]+|dm-.*"'
+        nic = 'device!~"lo|veth.*|cali.*|flannel.*|cni.*|docker.*|br-.*|tunl.*|vxlan.*|kube-ipvs.*|nodelocaldns"'
+        fs = 'fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs"'
+        PIO = [('rb', 'container_fs_reads_bytes_total'), ('wb', 'container_fs_writes_bytes_total'),
+               ('ri', 'container_fs_reads_total'), ('wi', 'container_fs_writes_total')]
+        PNET = [('rx', 'container_network_receive_bytes_total'), ('tx', 'container_network_transmit_bytes_total')]
+
+        def pio_expr(metric):
+            return f'sum by (instance, namespace, pod, device) (rate({metric}{{pod!="",container!="",container!="POD",device=~"/dev/.*"}}[5m]))'
+
+        def pnet_expr(metric):
+            return f'sum by (namespace, pod) (rate({metric}{{pod!=""}}[5m]))'
+
+        # Every query and list the build makes is known up front, so they all start at once and
+        # the code below reads the results in its usual order. Same expression text = same result.
+        prom_exprs = [
+            f'sum by (instance, device) (rate(node_disk_reads_completed_total{{{dev}}}[5m]) + rate(node_disk_writes_completed_total{{{dev}}}[5m]))',
+            f'sum by (instance, device) (rate(node_disk_read_bytes_total{{{dev}}}[5m]))',
+            f'sum by (instance, device) (rate(node_disk_written_bytes_total{{{dev}}}[5m]))',
+            f'sum by (instance) (rate(node_network_receive_bytes_total{{{nic}}}[5m]))',
+            f'sum by (instance) (rate(node_network_transmit_bytes_total{{{nic}}}[5m]))',
+            f'100 * max by (instance) (1 - node_filesystem_avail_bytes{{{fs}}} / node_filesystem_size_bytes{{{fs}}})',
+            f'node_filesystem_size_bytes{{{fs}}}',
+            'kubelet_volume_stats_used_bytes',
+            'kubelet_volume_stats_capacity_bytes',
+        ] + [pio_expr(m) for _, m in PIO] + [pnet_expr(m) for _, m in PNET]
+        kube_lists = [['get', 'nodes', '-o', 'json'], ['get', 'pods', '-A', '-o', 'json'],
+                      ['get', 'pv', '-o', 'json'], ['get', 'pvc', '-A', '-o', 'json'],
+                      ['get', 'replicas.longhorn.io', '-n', 'longhorn-system', '-o', 'json']]
+        pool = ThreadPoolExecutor(max_workers=KUBECTL_WORKERS)
+        prom_futs = {e: pool.submit(self._prom, e) for e in prom_exprs}
+        kube_futs = {tuple(a): pool.submit(self._run, a) for a in kube_lists}
 
         # node names: node-exporter reports ip:port, the API reports node names
         ip_name = {}
@@ -742,9 +778,6 @@ class Kube(StaleCache):
         name_ip = {v: k for k, v in ip_name.items()}
 
         # node-level disk, network and filesystem series
-        dev = 'device!~"loop.*|sr[0-9]+|dm-.*"'
-        nic = 'device!~"lo|veth.*|cali.*|flannel.*|cni.*|docker.*|br-.*|tunl.*|vxlan.*|kube-ipvs.*|nodelocaldns"'
-        fs = 'fstype!~"tmpfs|overlay|squashfs|ramfs|nsfs"'
         disk_iops = by(query('disk', f'sum by (instance, device) (rate(node_disk_reads_completed_total{{{dev}}}[5m]) + rate(node_disk_writes_completed_total{{{dev}}}[5m]))'), 'instance', 'device')
         disk_r = by(query('disk', f'sum by (instance, device) (rate(node_disk_read_bytes_total{{{dev}}}[5m]))'), 'instance', 'device')
         disk_w = by(query('disk', f'sum by (instance, device) (rate(node_disk_written_bytes_total{{{dev}}}[5m]))'), 'instance', 'device')
@@ -769,16 +802,15 @@ class Kube(StaleCache):
 
         # per pod, per device I/O (cAdvisor)
         pio = {}  # (instance, namespace, pod, device) -> fields
-        for field, metric in [('rb', 'container_fs_reads_bytes_total'), ('wb', 'container_fs_writes_bytes_total'),
-                              ('ri', 'container_fs_reads_total'), ('wi', 'container_fs_writes_total')]:
-            expr = f'sum by (instance, namespace, pod, device) (rate({metric}{{pod!="",container!="",container!="POD",device=~"/dev/.*"}}[5m]))'
+        for field, metric in PIO:
+            expr = pio_expr(metric)
             for key, v in by(query('pods', expr), 'instance', 'namespace', 'pod', 'device').items():
                 pio.setdefault(key, {})[field] = v
 
         # per pod network (cAdvisor)
         pnet = {}  # (namespace, pod) -> fields
-        for field, metric in [('rx', 'container_network_receive_bytes_total'), ('tx', 'container_network_transmit_bytes_total')]:
-            expr = f'sum by (namespace, pod) (rate({metric}{{pod!=""}}[5m]))'
+        for field, metric in PNET:
+            expr = pnet_expr(metric)
             for key, v in by(query('pods', expr), 'namespace', 'pod').items():
                 pnet.setdefault(key, {})[field] = v
 
@@ -928,6 +960,7 @@ class Kube(StaleCache):
             'pods': pods[:20],
             'errors': errors,
         }
+        pool.shutdown(wait=False)
         return data
 
     def pod_detail(self, namespace, name):
