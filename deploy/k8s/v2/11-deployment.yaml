@@ -1,0 +1,95 @@
+# dashboard-v2 runs next to the existing runai-dashboard and reuses its ServiceAccount, RBAC and
+# Secrets (see deploy/k8s/00-05). The image is built from Dockerfile.v2 and is not part of the CI
+# deploy, so update the tag here (or with `kubectl set image`) after each build.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dashboard-v2
+  namespace: runai-dashboard
+spec:
+  replicas: 1
+  # The data volume is ReadWriteOnce, so the old pod must stop before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: dashboard-v2
+  template:
+    metadata:
+      labels:
+        app: dashboard-v2
+    spec:
+      serviceAccountName: runai-dashboard
+      securityContext:
+        fsGroup: 10001 # lets the non-root user write to the data volume
+      containers:
+        - name: dashboard
+          image: aimocont2020/dashboard-v2:20261207
+          ports:
+            - containerPort: 8088
+          env:
+            - name: BIND_HOST
+              value: "0.0.0.0"
+            - name: WORKLOAD_CONFIG_PATH
+              value: "/config/dashboard.json"
+            # The Service names below, so requests through them pass the Host-header check. The last
+            # entry is for 13-ingress.yaml, which is not applied by default.
+            - name: ALLOWED_HOSTS
+              value: "dashboard-v2.runai-dashboard.svc:8088,dashboard-v2.runai-dashboard.svc.cluster.local:8088,dashboard-v2.176.57.189.45.sslip.io"
+          envFrom:
+            - secretRef:
+                name: runai-dashboard-credentials
+          volumeMounts:
+            - name: upstream-kubeconfig
+              mountPath: /secrets/upstream
+              readOnly: true
+            - name: dashboard-config
+              mountPath: /config
+              readOnly: true
+            - name: data
+              mountPath: /data
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              cpu: 500m
+              memory: 768Mi
+          # httpHeaders sets an explicit Host so the probe passes the Host-header check (the kubelet
+          # otherwise sends the pod IP, which is never in ALLOWED_HOSTS).
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8088
+              httpHeaders:
+                - name: Host
+                  value: "dashboard-v2.runai-dashboard.svc:8088"
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8088
+              httpHeaders:
+                - name: Host
+                  value: "dashboard-v2.runai-dashboard.svc:8088"
+            initialDelaySeconds: 10
+            periodSeconds: 30
+      volumes:
+        - name: upstream-kubeconfig
+          secret:
+            secretName: runai-dashboard-upstream-kubeconfig
+            optional: true
+        - name: dashboard-config
+          configMap:
+            name: dashboard-config
+            optional: true
+        - name: data
+          persistentVolumeClaim:
+            claimName: dashboard-v2-data

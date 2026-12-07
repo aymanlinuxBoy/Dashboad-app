@@ -3,3 +3,12 @@ deploy/k8s/secret-upstream-kubeconfig.yaml
 ci-kubeconfig.yaml
 *kubeconfig*.yaml
 !deploy/k8s/05-secret-upstream-kubeconfig.example.yaml
+
+# Data sources added in the dashboard UI (stage 1, saved locally)
+v2/backend/data/
+
+# Python and Node build output
+__pycache__/
+*.pyc
+node_modules/
+v2/frontend/dist/

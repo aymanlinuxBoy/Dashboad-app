@@ -45,4 +45,5 @@ if [ -n "$KUBECONFIG_PARTS" ]; then
     export KUBECONFIG="$KUBECONFIG_PARTS"
 fi
 
-exec python3 app-v2.py "$@"
+# APP_COMMAND lets another image (Dockerfile.v2) start a different server with the same kubeconfig setup.
+exec ${APP_COMMAND:-python3 app-v2.py} "$@"

@@ -1,0 +1,284 @@
+"""FastAPI app. Each route mirrors Handler.do_GET in app-v2.py: same checks in the same order,
+same error messages and status codes, and the same response headers.
+
+Endpoints are plain `def`, not `async def`. The Run:ai and kubectl clients block, and FastAPI runs
+`def` endpoints in a thread pool, so one slow call does not stall the others.
+"""
+import os
+import re
+import time
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+
+from fastapi import FastAPI, Response
+from fastapi.responses import JSONResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from api.cache import logs_cache_key
+from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
+from api.legacy import REPO_ROOT, app_v2
+
+# Until the React build replaces it, the root serves the existing page from the repository root.
+LEGACY_PAGE = REPO_ROOT / 'index.html'
+K8S_NAME = app_v2.K8S_NAME
+KubeError = app_v2.KubeError
+
+SECURITY_HEADERS = {
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                               "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; connect-src 'self'",
+}
+
+
+DS_ID = re.compile(r'ds-[0-9a-f]{8}')
+
+
+class DataSourceIn(BaseModel):
+    name: str = Field(max_length=NAME_MAX * 4)  # the store checks the trimmed length
+    url: str = Field(max_length=URL_MAX * 4)
+
+
+class QueryIn(BaseModel):
+    datasource: str = Field(max_length=32)
+    expr: str = Field(max_length=EXPR_MAX * 4)
+    minutes: int = 60
+    step: int = 60
+
+
+def _json(status, data):
+    return JSONResponse(status_code=status, content=data)
+
+
+def _error(status, message):
+    return JSONResponse(status_code=status, content={'error': message})
+
+
+def _view(state, cluster):
+    """Cluster view from ?cluster=, default downstream. None if unknown."""
+    name = cluster or 'downstream'
+    return name if name in state.kube_views else None
+
+
+def _log_query(state, kind, namespace, q, exact, limit, cluster, pod, minutes=60):
+    # namespace=__all__ means every namespace in the selected cluster.
+    ns_prefix = namespace or 'runai'
+    all_ns = ns_prefix == '__all__'
+    text = (q or '')[:200]
+    exact_flag = exact == '1'
+    try:
+        limit_n = min(1000, max(50, int(limit or '300')))
+    except ValueError:
+        limit_n = 300
+    try:
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        pod_name = pod or None
+        if pod_name is not None and not K8S_NAME.fullmatch(pod_name):
+            return _error(400, 'Invalid pod name.')
+        if pod_name and all_ns:
+            return _error(400, 'Choose a namespace to view one pod.')
+        loki_cluster = state.loki_cluster[view]
+        if kind == 'logs':
+            # Same parameters, same answer, for log_ttl seconds: repeated views and the
+            # 30-second auto-refresh reuse one Loki query. Errors are not cached.
+            key = logs_cache_key(view, loki_cluster, None if all_ns else ns_prefix, text, exact_flag, limit_n, pod_name, minutes)
+            data = state.log_cache.get_or_compute(key, state.log_ttl, lambda: state.loki.query(
+                None if all_ns else ns_prefix, text, limit=limit_n, exact=exact_flag,
+                pod=pod_name, cluster=loki_cluster, minutes=minutes))
+            return _json(200, data)
+        return _json(200, state.insights.report(view, loki_cluster, None if all_ns else ns_prefix,
+                                                text, exact_flag, limit_n))
+    except ValueError:
+        return _error(400, 'Namespace must be lowercase letters, digits and dashes.')
+    except KubeError as e:
+        return _error(502, str(e))
+    except Exception:
+        return _error(502, 'Log data unavailable. Check kubectl access to the logging stack.')
+
+
+def create_app(state):
+    # Docs are off: this app is reachable on the network, and the schema is not needed yet.
+    app = FastAPI(title='Run:ai dashboard API', docs_url=None, redoc_url=None, openapi_url=None)
+
+    @app.middleware('http')
+    async def guard(request, call_next):
+        # Reject other hostnames, including DNS rebinding to loopback.
+        if request.headers.get('host') not in state.allowed_hosts:
+            return PlainTextResponse('Forbidden', status_code=403, headers=SECURITY_HEADERS)
+        # Page requests keep the background collector active. Checking its status does not.
+        path = request.url.path
+        if state.collector is not None and path.startswith('/api/') and path != '/api/collector':
+            state.collector.note_request()
+        response = await call_next(request)
+        for name, value in SECURITY_HEADERS.items():
+            response.headers[name] = value
+        return response
+
+    # FRONTEND_DIST is the React build (Vite's dist/). Unset, the root serves the legacy page.
+    dist = os.environ.get('FRONTEND_DIST')
+    page = Path(dist) / 'index.html' if dist else LEGACY_PAGE
+
+    @app.get('/')
+    def index():
+        return Response(content=page.read_bytes(), media_type='text/html; charset=utf-8')
+
+    @app.get('/api/datasources')
+    def list_datasources():
+        return _json(200, {'sources': state.datasources.list()})
+
+    @app.post('/api/datasources')
+    def add_datasource(body: DataSourceIn):
+        try:
+            return _json(201, state.datasources.add(body.name, body.url))
+        except DataSourceError as e:
+            return _error(400, str(e))
+
+    @app.delete('/api/datasources/{source_id}')
+    def remove_datasource(source_id: str):
+        if not DS_ID.fullmatch(source_id):
+            return _error(400, 'Unknown data source.')
+        if not state.datasources.remove(source_id):
+            return _error(404, 'Unknown data source.')
+        return _json(200, {'removed': source_id})
+
+    @app.post('/api/query')
+    def promql_query(body: QueryIn):
+        try:
+            return _json(200, state.promql.query_range(body.datasource, body.expr, body.minutes, body.step))
+        except DataSourceError as e:
+            return _error(400, str(e))
+        except Exception:
+            return _error(502, 'Query failed. Check the data source and the expression.')
+
+    @app.get('/api/gpu')
+    def gpu():
+        try:
+            return _json(200, state.kube.gpu_devices())
+        except Exception:
+            return _error(502, 'GPU data unavailable. Check kubectl access to the gpu-operator namespace.')
+
+    @app.get('/api/pod')
+    def pod(namespace: str = '', name: str = '', cluster: str = ''):
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        if not (K8S_NAME.fullmatch(namespace) and K8S_NAME.fullmatch(name)):
+            return _error(400, 'Pod and namespace names must be valid Kubernetes names.')
+        try:
+            return _json(200, state.kube_views[view].pod_detail(namespace, name))
+        except KubeError as e:
+            return _error(502, str(e))
+        except Exception:
+            return _error(502, 'Pod details unavailable. Check kubectl access and that the pod exists.')
+
+    @app.get('/api/logs')
+    def logs(namespace: str = '', q: str = '', exact: str = '', limit: str = '',
+             pod: str = '', cluster: str = '', minutes: int = 60):
+        if not 1 <= minutes <= 60:
+            return _error(400, 'minutes must be between 1 and 60.')
+        return _log_query(state, 'logs', namespace, q, exact, limit, cluster, pod, minutes)
+
+    @app.get('/api/log-insights')
+    def log_insights(namespace: str = '', q: str = '', exact: str = '', limit: str = '',
+                     pod: str = '', cluster: str = ''):
+        return _log_query(state, 'insights', namespace, q, exact, limit, cluster, pod)
+
+    @app.get('/api/kubernetes')
+    def kubernetes(cluster: str = ''):
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        try:
+            return _json(200, state.kube_views[view].snapshot())
+        except Exception:
+            return _error(502, 'Kubernetes data unavailable. Check kubectl and the context.')
+
+    @app.get('/api/namespaces')
+    def namespaces(cluster: str = ''):
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        try:
+            return _json(200, state.kube_views[view].namespace_names())
+        except Exception:
+            return _error(502, 'Namespace list unavailable. Check kubectl access to the cluster.')
+
+    @app.get('/api/workloads-health')
+    def workloads_health(cluster: str = ''):
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        try:
+            cfg = state.dash_config
+            enabled = cfg.namespaces(view)  # reads the config first, so cfg.error is current
+            data = state.kube_views[view].workloads_health(enabled, cfg.thresholds())
+            data['configError'] = cfg.error or (
+                None if enabled else 'No namespaces are enabled for the %s cluster in the config file.' % view)
+            return _json(200, data)
+        except Exception:
+            return _error(502, 'Workload health unavailable. Check kubectl access to the configured namespaces.')
+
+    @app.get('/api/storage')
+    def storage(cluster: str = ''):
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        try:
+            return _json(200, state.kube_views[view].storage())
+        except Exception:
+            return _error(502, 'Storage data unavailable. Check kubectl access to the monitoring namespace.')
+
+    @app.get('/api/metrics')
+    def metrics():
+        try:
+            return _json(200, state.api.metrics(state.projects))
+        except Exception:
+            return _error(502, 'Metrics unavailable. Check Run:ai connectivity and permissions.')
+
+    @app.get('/api/availability')
+    def availability(cluster: str = '', days: str = '', level: str = ''):
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        try:
+            days_n = int(days or '35')
+        except ValueError:
+            return _error(400, 'days must be a whole number from 1 to 365.')
+        level_name = level or 'vm'
+        if level_name not in ('vm', 'kubernetes'):
+            return _error(400, 'level must be vm or kubernetes.')
+        try:
+            return _json(200, state.kube_views[view].availability(days_n, level_name))
+        except Exception:
+            return _error(502, 'Availability data unavailable. Check kubectl access to the monitoring namespace.')
+
+    @app.get('/api/workloads')
+    def workloads():
+        try:
+            rows = state.api.workloads(state.projects)
+            return _json(200, {
+                'workloads': rows,
+                'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                'scope': 'all' if state.projects is None else sorted(state.projects),
+            })
+        except HTTPError as e:  # HTTPError is a URLError, so it must be caught first
+            return _error(502, 'Run:ai returned HTTP %s. Check credentials and project permissions.' % e.code)
+        except (URLError, TimeoutError):
+            return _error(502, 'Cannot reach Run:ai. Check network, DNS and trusted TLS certificates.')
+        except Exception:
+            return _error(502, 'Unexpected Run:ai response. Check the API response format.')
+
+    @app.get('/api/collector')
+    def collector_status():
+        if state.collector is None:
+            return _json(200, {'enabled': False})
+        return _json(200, {'enabled': True, **state.collector.status()})
+
+    if dist:
+        # Mounted last, so every route above wins. Serves /assets and the icons.
+        app.mount('/', StaticFiles(directory=dist), name='frontend')
+
+    return app

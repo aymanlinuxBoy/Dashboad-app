@@ -1,0 +1,12 @@
+# Keeps the data sources added in the UI across pod restarts. Uses the cluster's default
+# StorageClass (longhorn).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dashboard-v2-data
+  namespace: runai-dashboard
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi

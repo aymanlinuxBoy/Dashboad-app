@@ -1,0 +1,22 @@
+# Public URL for dashboard-v2, same as the original dashboard. There is no login, and the "Data
+# sources" tab lets anyone who can open the page make the pod send queries to any address it can
+# reach. Put an IP allowlist or a login in front of it before sharing the link widely.
+# Private access instead: kubectl -n runai-dashboard port-forward svc/dashboard-v2 8090:8088
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dashboard-v2
+  namespace: runai-dashboard
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: dashboard-v2.176.57.189.45.sslip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: dashboard-v2
+                port:
+                  number: 8088

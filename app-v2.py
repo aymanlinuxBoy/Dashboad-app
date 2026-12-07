@@ -1050,10 +1050,12 @@ class Kube(StaleCache):
             use = node_use.get(meta['name'])
             cpu_used, cpu_total = qty((use or {}).get('cpu')), qty(alloc.get('cpu'))
             mem_used, mem_total = qty((use or {}).get('memory')), qty(alloc.get('memory'))
+            ready_condition = next((c.get('status') for c in status.get('conditions', [])
+                                    if c.get('type') == 'Ready'), 'Unknown')
             nodes.append({
                 'name': meta['name'],
-                'ready': any(c.get('type') == 'Ready' and c.get('status') == 'True'
-                             for c in status.get('conditions', [])),
+                'ready': ready_condition == 'True',
+                'readyCondition': ready_condition,
                 'roles': sorted(k.split('/', 1)[1] for k in labels if k.startswith('node-role.kubernetes.io/')),
                 'cpuUsageCores': round(cpu_used, 2) if use else None,
                 'cpuCores': cpu_total,
@@ -1304,7 +1306,8 @@ class Loki:
     """Read-only log queries against the Loki gateway, reached through the Kubernetes API
     service proxy (same kubectl access as the Kubernetes panel). No Loki password is needed."""
 
-    def __init__(self, kubectl, context, cluster):
+    def __init__(self, kubectl, context, cluster, sample_cache=None, sample_ttl=0):
+        self.sample_cache, self.sample_ttl = sample_cache, sample_ttl
         self.kubectl, self.context, self.cluster = kubectl, context, cluster
 
     def query(self, ns_prefix, text='', minutes=60, limit=300, exact=False, pod=None, cluster=None):
@@ -1313,23 +1316,17 @@ class Loki:
         all_ns = ns_prefix is None
         if not all_ns and not re.fullmatch(r'[a-z0-9-]{1,63}', ns_prefix or ''):
             raise ValueError('invalid namespace prefix')
-        end = time.time_ns()
-        start = end - minutes * 60 * 10**9
         cl = cluster or self.cluster
         if all_ns and not pod:
             logql = '{cluster="%s"}' % cl  # no line filter: every namespace in the cluster
         else:
             logql = '{cluster="%s"} |= "%s"' % (cl, pod or ns_prefix)
-        path = LOKI_SERVICE_PATH + '/loki/api/v1/query_range?' + urlencode(
-            {'query': logql, 'start': start, 'end': end, 'limit': limit, 'direction': 'backward'})
-        cmd = [self.kubectl, '--context', self.context, '--request-timeout=60s', 'get', '--raw', path]
-        try:
-            p = subprocess.run(cmd, capture_output=True, text=True, timeout=75)
-            data = json.loads(p.stdout) if p.returncode == 0 else None
-        except (OSError, subprocess.TimeoutExpired, ValueError):
-            data = None
-        if not data or data.get('status') != 'success':
-            raise KubeError('log query failed or timed out')
+        if self.sample_cache is None:
+            data, updated_at = self._fetch_sample(logql, minutes, limit)
+        else:
+            data, updated_at = self.sample_cache.get_or_compute(
+                (logql, minutes, limit), self.sample_ttl,
+                lambda: self._fetch_sample(logql, minutes, limit))
 
         lines, by_pod = [], {}
         for stream in data.get('data', {}).get('result', []):
@@ -1367,10 +1364,26 @@ class Loki:
                               'namespace': ns, 'pod': line_pod, 'container': kube.get('container_name'),
                               'level': level, 'message': message[:400]})
         lines.sort(key=lambda r: r['time'], reverse=True)
-        return {'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        return {'updatedAt': updated_at,
                 'windowMinutes': minutes, 'namespacePrefix': ns_prefix or '*', 'cluster': cl,
                 'pods': sorted(by_pod.values(), key=lambda p: (-p['errors'], -p['lines'])),
                 'lines': lines[:limit]}
+
+    def _fetch_sample(self, logql, minutes, limit):
+        end = time.time_ns()
+        start = end - minutes * 60 * 10**9
+        path = LOKI_SERVICE_PATH + '/loki/api/v1/query_range?' + urlencode(
+            {'query': logql, 'start': start, 'end': end, 'limit': limit, 'direction': 'backward'})
+        cmd = [self.kubectl, '--context', self.context, '--request-timeout=60s', 'get', '--raw', path]
+        try:
+            p = subprocess.run(cmd, capture_output=True, text=True, timeout=75)
+            data = json.loads(p.stdout) if p.returncode == 0 else None
+        except (OSError, subprocess.TimeoutExpired, ValueError):
+            data = None
+        if not data or data.get('status') != 'success':
+            raise KubeError('log query failed or timed out')
+
+        return data, time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 
 
 # Known failure patterns for the log agent: (regex, title, severity, recommendation). First match wins.

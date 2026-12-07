@@ -472,7 +472,9 @@ function drawRing(n){
   sub.textContent='down '+fmtDuration(n.downtimeSeconds)+' · no data '+fmtDuration(n.noDataSeconds)+' · reboots '+(n.reboots||0);
   box.append(name,svg,sub);return box;
 }
+let availabilityRequest=0;
 async function loadAvailability(){
+  const request=++availabilityRequest;
   const params=new URLSearchParams({days:el('avdays').value,level:el('avlevel').value});
   for(const [sfx,cluster] of [['down','downstream'],['up','upstream']]){
     el('avMsg-'+sfx).textContent='Loading…';
@@ -481,8 +483,8 @@ async function loadAvailability(){
         const t=await r.text();let d;
         try{d=JSON.parse(t)}catch(_){throw Error(r.status===404?'app is out of date — restart it':'unexpected response')}
         if(!r.ok||d.error)throw Error(d.error||'Availability unavailable');
-        renderAvailability(d,sfx);el('avMsg-'+sfx).textContent=''})
-      .catch(e=>{el('avMsg-'+sfx).textContent='Unavailable: '+e.message});
+        if(request===availabilityRequest)renderAvailability(d,sfx)})
+      .catch(e=>{if(request===availabilityRequest)el('avMsg-'+sfx).textContent='Unavailable: '+e.message});
   }
 }
 

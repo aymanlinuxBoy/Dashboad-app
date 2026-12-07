@@ -1,0 +1,3 @@
+# Runtime dependencies for the FastAPI backend (api/). app-v2.py itself needs none.
+fastapi==0.165.2
+uvicorn==0.55.0

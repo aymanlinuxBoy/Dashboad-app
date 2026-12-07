@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: dashboard-v2
+  namespace: runai-dashboard
+spec:
+  type: ClusterIP
+  selector:
+    app: dashboard-v2
+  ports:
+    - port: 8088
+      targetPort: 8088

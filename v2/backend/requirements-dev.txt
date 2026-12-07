@@ -1,0 +1,3 @@
+# Test-only dependencies. The TestClient used by tests/test_api_parity.py needs httpx.
+-r requirements.txt
+httpx==0.29.0

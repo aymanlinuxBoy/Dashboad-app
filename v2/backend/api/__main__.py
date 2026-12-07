@@ -1,0 +1,80 @@
+"""Runs the FastAPI app with uvicorn: python3 -m api
+
+Reads the same environment variables as app-v2.py, and prompts for Run:ai credentials when they
+are not set. Defaults come from app-v2.py so the two entry points cannot drift apart.
+"""
+import argparse
+import getpass
+import os
+
+import uvicorn
+
+from api.app import create_app
+from api.legacy import app_v2
+from api.state import build_state
+
+
+def _env_list(name):
+    raw = os.environ.get(name)
+    return [v.strip() for v in raw.split(',') if v.strip()] if raw else None
+
+
+def main():
+    parser = argparse.ArgumentParser(description='Run:ai dashboard API (FastAPI)')
+    parser.add_argument('--port', type=int, default=int(os.environ.get('PORT', 8088)))
+    parser.add_argument('--bind-host', default=os.environ.get('BIND_HOST', '127.0.0.1'))
+    parser.add_argument('--allowed-host', action='append', dest='allowed_hosts',
+                        default=_env_list('ALLOWED_HOSTS'),
+                        help='extra "host:port" values accepted in the Host header (env ALLOWED_HOSTS, comma-separated)')
+    parser.add_argument('--project', action='append', dest='projects', default=_env_list('RUNAI_PROJECTS'),
+                        help='Run:ai project to show (repeatable; env RUNAI_PROJECTS). Default: all projects')
+    parser.add_argument('--runai-base-url', default=os.environ.get('RUNAI_BASE_URL', app_v2.BASE))
+    parser.add_argument('--kube-context', default=os.environ.get('KUBE_CONTEXT', 'downstream'))
+    parser.add_argument('--kubectl', default=os.environ.get('KUBECTL', app_v2.DEFAULT_KUBECTL))
+    parser.add_argument('--loki-context', default=os.environ.get('LOKI_CONTEXT', 'upstream'))
+    parser.add_argument('--loki-cluster', default=os.environ.get('LOKI_CLUSTER', 'downstream'))
+    parser.add_argument('--control-context', default=os.environ.get('CONTROL_CONTEXT', 'upstream'))
+    parser.add_argument('--control-loki-cluster', default=os.environ.get('CONTROL_LOKI_CLUSTER', 'local'))
+    parser.add_argument('--workload-config', default=os.environ.get('WORKLOAD_CONFIG_PATH',
+                                                                   app_v2.DASHBOARD_CONFIG_DEFAULT))
+    parser.add_argument('--log-ttl', type=float, default=float(os.environ.get('LOG_CACHE_SECONDS', 20)),
+                        help='seconds a /api/logs response is reused (env LOG_CACHE_SECONDS; 0 disables)')
+    parser.add_argument('--no-collector', action='store_true',
+                        help='turn off the background collector (pages then fetch on demand, as before)')
+    parser.add_argument('--collector-idle', type=float, default=float(os.environ.get('COLLECTOR_IDLE_SECONDS', 900)),
+                        help='collect only if a page request arrived within this many seconds (env COLLECTOR_IDLE_SECONDS)')
+    parser.add_argument('--log-prewarm', type=float, default=float(os.environ.get('LOG_PREWARM_SECONDS', 0)),
+                        help='refresh the default logs every N seconds; 0 (default) turns this off. '
+                             'Must not exceed LOG_CACHE_SECONDS. Adds Loki load while the dashboard is in use.')
+    parser.add_argument('--datasources-file', default=os.environ.get(
+        'DATASOURCES_FILE', os.path.join(os.path.dirname(__file__), '..', 'data', 'datasources.json')),
+        help='where data sources added in the UI are saved (env DATASOURCES_FILE)')
+    args = parser.parse_args()
+
+    client =os.environ.get('RUNAI_CLIENT_ID') or input('Run:ai client ID: ').strip()
+    if not client:
+        raise SystemExit('A client ID is required.')
+    secret = os.environ.get('RUNAI_CLIENT_SECRET') or getpass.getpass('Run:ai client secret (hidden): ')
+    if not secret:
+        raise SystemExit('A client secret is required.')
+
+    allowed = {'127.0.0.1:%d' % args.port, 'localhost:%d' % args.port, *(args.allowed_hosts or [])}
+    state = build_state(
+        client=client, secret=secret, runai_base_url=args.runai_base_url,
+        projects=set(args.projects) if args.projects else None,
+        kube_context=args.kube_context, kubectl=args.kubectl,
+        loki_context=args.loki_context, loki_cluster=args.loki_cluster,
+        control_context=args.control_context, control_loki_cluster=args.control_loki_cluster,
+        workload_config=args.workload_config, allowed_hosts=allowed, log_ttl=args.log_ttl,
+        collector_enabled=not args.no_collector, collector_idle=args.collector_idle,
+        log_prewarm=args.log_prewarm, datasource_path=args.datasources_file,
+    )
+    if state.collector is not None:
+        state.collector.start()
+    print('Open http://%s:%d — stop with Ctrl+C' % (args.bind_host, args.port))
+    # One worker: the caches live in this process, so more workers would each keep their own copy.
+    uvicorn.run(create_app(state), host=args.bind_host, port=args.port, workers=1)
+
+
+if __name__ == '__main__':
+    main()

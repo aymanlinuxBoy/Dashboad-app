@@ -1,0 +1,303 @@
+import { useRef, useState, type ReactNode } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { getJson, type WorkloadHealth } from './api'
+
+const cardTones: Record<string, string> = {
+  'Ready nodes': 'ok', 'GPUs up': 'ok', 'Running workloads': 'ok',
+  'NotReady nodes': 'critical', 'GPUs down': 'critical', 'Failed workloads': 'critical',
+  'Unknown nodes': 'warning', 'GPUs unknown': 'warning', 'Pending workloads': 'warning',
+}
+
+type Value = number | null
+type Series = { v: Value }[]
+type Quota = { GPU_QUOTA?: Series; GPU_ALLOCATION?: Series; error?: string }
+type Metrics = {
+  updatedAt: string
+  errors: Record<string, string>
+  sections: {
+    cluster?: { name: string; version: string }
+    nodes?: Record<string, Value>
+    workloads?: { IDLE_ALLOCATED_GPUS?: Value; pendingBuckets?: { bucket: string; count: Value }[] }
+    projectQuota?: Record<string, Quota>
+    gpuNodes?: {
+      byType: { gpuType: string; nodes: number; readyNodes: number; gpus: number; gpuMemoryGiB: Value }[]
+      nodes: { name: string; status: string; nodePool: string | null; gpuType: string; gpuCount: number; gpuMemoryGiB: Value }[]
+    }
+  }
+}
+type Workload = { id: string; name: string; projectName: string; phase: string; gpuRequested: Value; runningSeconds: Value; pendingSeconds: Value }
+type Pod = { workloadId: string | null; name: string; namespace: string }
+function useMetrics() {
+  return useQuery({ queryKey: ['metrics'], queryFn: () => getJson<Metrics>('/api/metrics'), staleTime: 25_000 })
+}
+function MetricsInfo({ query }: { query: ReturnType<typeof useMetrics> }) {
+  const warnings = Object.entries(query.data?.errors ?? {})
+  return <>
+    {query.isPending && <p>Loading Run:ai metrics…</p>}
+    {query.error && <p role="alert">{query.error.message}</p>}
+    {query.data && <p>{query.data.sections.cluster?.name} {query.data.sections.cluster?.version} · Refreshed {new Date(query.data.updatedAt).toLocaleString()}</p>}
+    {warnings.length > 0 && <details className="metrics-warnings">
+      <summary>Some metrics are stale or unavailable ({warnings.length})</summary>
+      <ul>{warnings.map(([section, message]) => <li key={section}><strong>{section}</strong>: {message}</li>)}</ul>
+    </details>}
+  </>
+}
+function Table({ title, headers, rows }: { title: string; headers: string[]; rows: { key: string; cells: ReactNode[] }[] }) {
+  return <div className="table-wrap"><table aria-label={title}><thead><tr>
+    {headers.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead><tbody>
+    {rows.map(row => <tr key={row.key}>{row.cells.map((v,i) => <td key={headers[i]}>{v ?? '—'}</td>)}</tr>)}
+    {!rows.length && <tr><td colSpan={headers.length}>No records returned.</td></tr>}
+  </tbody></table></div>
+}
+function useNodeReadiness() {
+  const snapshot = useQuery({
+    queryKey: ['kubernetes', 'downstream'],
+    queryFn: () => getJson<{ nodes: { name: string; roles: string[]; ready: boolean; readyCondition?: string }[];
+      pods: Pod[]; errors: Record<string,string> }>('/api/kubernetes?cluster=downstream'),
+  })
+  const readiness = new Map(snapshot.data?.nodes.map(node => {
+    // Older snapshot responses only carry the Kubernetes Ready boolean.
+    const condition = node.readyCondition ?? (node.ready ? 'True' : 'False')
+    const status = condition === 'True' ? 'Ready' : condition === 'False' ? 'NotReady' : 'Unknown'
+    return [node.name, status] as const
+  }))
+  function statusFor(name: string) {
+    if (snapshot.isPending) return 'Loading…'
+    if (snapshot.isError || snapshot.data?.errors.nodes) return 'Unknown'
+    return readiness.get(name) ?? 'Unknown'
+  }
+  return { snapshot, statusFor }
+}
+export function Nodes() {
+  const metrics = useMetrics()
+  const inventory = metrics.data?.sections.gpuNodes
+  const { snapshot, statusFor } = useNodeReadiness()
+  function readyCount(type: string) {
+    const states = inventory?.nodes.filter(n => n.gpuType === type).map(n => statusFor(n.name)) ?? []
+    if (states.includes('Loading…')) return 'Loading…'
+    if (states.includes('Unknown')) return '—'
+    return states.filter(status => status === 'Ready').length
+  }
+  return <section className="panel"><h2>Nodes</h2><MetricsInfo query={metrics} />
+    {snapshot.error && <p role="alert">Kubernetes node readiness: {snapshot.error.message}</p>}
+    {snapshot.data?.errors.nodes && <p role="status">Kubernetes node readiness: {snapshot.data.errors.nodes}</p>}
+    {inventory && <>
+      <h3>GPU nodes by type</h3>
+      <Table title="GPU nodes by type" headers={['GPU type','Nodes','Ready','GPUs','GPU memory (GiB)']}
+        rows={inventory.byType.map(t => ({ key: t.gpuType, cells: [t.gpuType,t.nodes,readyCount(t.gpuType),t.gpus,t.gpuMemoryGiB] }))} />
+      <h3>Node inventory</h3>
+      <Table title="Node inventory" headers={['Node','Kubernetes readiness','Node pool','GPU type','GPUs','GPU memory (GiB)']}
+        rows={inventory.nodes.map(n => ({ key: n.name, cells: [n.name,<span key="readiness" className={'status ' + (statusFor(n.name) === 'Ready' ? 'healthy' : statusFor(n.name) === 'NotReady' ? 'critical' : 'info')}>{statusFor(n.name)}</span>,n.nodePool,n.gpuType,n.gpuCount,n.gpuMemoryGiB] }))} />
+    </>}
+  </section>
+}
+const latest = (series?: Series) => series?.findLast(p => p.v != null)?.v
+function elapsed(w: Workload) {
+  const seconds = w.runningSeconds ?? w.pendingSeconds
+  if (seconds == null) return '—'
+  return (w.runningSeconds == null ? 'Pending ' : '') + Math.floor(seconds / 3600) + ' h ' + Math.floor(seconds % 3600 / 60) + ' m'
+}
+export function Overview({ onPod }: { onPod: (namespace: string, pod: string) => void }) {
+  const metrics = useMetrics()
+  const workloads = useQuery({ queryKey: ['workloads'], queryFn: () => getJson<{ workloads: Workload[] }>('/api/workloads') })
+  const [project,setProject] = useState('')
+  const [open,setOpen] = useState<string[]>([])
+  const { snapshot, statusFor } = useNodeReadiness()
+  const pods = new Map(snapshot.data?.pods.filter(p => p.workloadId).map(p => [p.workloadId,p]))
+  const sections = metrics.data?.sections
+  const nodes = sections?.nodes
+  const records = workloads.data?.workloads
+  const count = (phase: string) => records?.filter(w => w.phase === phase).length
+  const inventory = sections?.gpuNodes?.nodes
+  const gpuCounts = { total: 0, up: 0, down: 0, unknown: 0 }
+  for (const node of inventory ?? []) {
+    gpuCounts.total += node.gpuCount
+    const status = statusFor(node.name)
+    if (status === 'Ready') gpuCounts.up += node.gpuCount
+    else if (status === 'NotReady') gpuCounts.down += node.gpuCount
+    else gpuCounts.unknown += node.gpuCount
+  }
+  const classified = inventory && !snapshot.isPending
+  const clusterNodes = snapshot.isError || snapshot.data?.errors.nodes ? undefined : snapshot.data?.nodes
+  const nodeGroups = {
+    'Total nodes': clusterNodes,
+    'Ready nodes': clusterNodes?.filter(n => statusFor(n.name) === 'Ready'),
+    'NotReady nodes': clusterNodes?.filter(n => statusFor(n.name) === 'NotReady'),
+    'Unknown nodes': clusterNodes?.filter(n => statusFor(n.name) === 'Unknown'),
+  }
+  const health = useQuery({
+    queryKey: ['workloads-health', 'downstream'],
+    queryFn: () => getJson<WorkloadHealth>('/api/workloads-health', { cluster: 'downstream' }),
+  })
+  type Finding = { pod: string; severity: string; reason: string }
+  const failures: { resource: string; reason: string; findings?: Finding[] }[] = []
+  const warnings: typeof failures = []
+  const coverage: string[] = []
+  for (const node of nodeGroups['NotReady nodes'] ?? []) failures.push({ resource: node.name, reason: 'Kubernetes node is NotReady' })
+  for (const node of nodeGroups['Unknown nodes'] ?? []) warnings.push({ resource: node.name, reason: 'Kubernetes readiness unknown' })
+  if (snapshot.isError || snapshot.data?.errors.nodes) coverage.push('Kubernetes node readiness')
+  if (workloads.isError) coverage.push('Run:ai workload status')
+  else for (const w of records ?? []) {
+    if (w.phase === 'Failed') failures.push({ resource: w.projectName + '/' + w.name, reason: 'Run:ai workload failed' })
+  }
+  if (health.isError) coverage.push('Kubernetes workload health')
+  else if (health.data) {
+    const h = health.data
+    if (h.configError) coverage.push(h.configError)
+    if (h.notFound.length) coverage.push('Missing configured namespaces (' + h.notFound.length + '): ' + h.notFound.join(', '))
+    for (const [source, message] of Object.entries(h.errors)) coverage.push(source + ': ' + message)
+    const affected = new Map<string, { critical: boolean; summary: string; findings: Finding[] }>()
+    for (const w of h.workloads) {
+      const stalled = w.rollout === 'stalled'
+      if (!stalled && w.current >= w.desired) continue
+      const resource = w.namespace + '/' + w.name + ' (' + w.kind + ')'
+      const replicas = w.current + ' of ' + w.desired + ' replicas ready'
+      affected.set(resource, { critical: stalled || w.current === 0,
+        summary: stalled ? 'Rollout stalled · ' + replicas : replicas, findings: [] })
+    }
+    for (const p of h.warnings) {
+      if (p.severity !== 'critical' && p.severity !== 'warning') continue
+      const resource = p.namespace + '/' + p.workload + ' (' + p.kind + ')'
+      const group = affected.get(resource) ?? { critical: false, summary: '', findings: [] }
+      if (p.severity === 'critical') group.critical = true
+      group.findings.push({ pod: p.pod, severity: p.severity, reason: p.reasons.join(', ') })
+      affected.set(resource, group)
+    }
+    for (const [resource, group] of affected) {
+      const items = group.critical ? failures : warnings
+      items.push({ resource, reason: group.summary, findings: group.findings })
+    }
+  }
+  const checking = snapshot.isPending || health.isPending || workloads.isPending
+  const cards = [
+    ['Total nodes', nodeGroups['Total nodes']?.length],
+    ['Ready nodes', nodeGroups['Ready nodes']?.length],
+    ['NotReady nodes', nodeGroups['NotReady nodes']?.length],
+    ['Unknown nodes', nodeGroups['Unknown nodes']?.length],
+    ['Total GPUs',inventory ? gpuCounts.total : nodes?.TOTAL_GPUS],
+    ['GPUs up',classified ? gpuCounts.up : null],['GPUs down',classified ? gpuCounts.down : null],
+    ...(classified && gpuCounts.unknown ? [['GPUs unknown',gpuCounts.unknown] as const] : []),
+    ['GPU nodes ready / total',(nodes?.READY_GPU_NODES ?? '—')+' / '+(nodes?.TOTAL_GPU_NODES ?? '—')],
+    ['Free GPUs',nodes?.FREE_GPUS],['Allocated GPUs',nodes?.ALLOCATED_GPUS],
+    ['Idle allocated GPUs',sections?.workloads?.IDLE_ALLOCATED_GPUS],['Running workloads',count('Running')],
+    ['Pending workloads',count('Pending')],['Failed workloads',count('Failed')],['Loaded workloads',records?.length],
+  ] as const
+  const [selected, setSelected] = useState<typeof cards[number][0] | null>(null)
+  const dialog = useRef<HTMLDialogElement>(null)
+  function detail() {
+    if (!selected) return null
+    if (selected === 'Total nodes' || selected === 'Ready nodes' || selected === 'NotReady nodes' || selected === 'Unknown nodes') {
+      const group = nodeGroups[selected]
+      if (!group) return <p>{snapshot.error?.message ?? snapshot.data?.errors.nodes ?? 'Loading Kubernetes nodes…'}</p>
+      if (!group.length) return <p>No nodes in this group.</p>
+      return <Table title={selected} headers={['Node', 'Kubernetes readiness', 'Roles']}
+        rows={group.map(n => ({ key: n.name, cells: [n.name, statusFor(n.name), n.roles.join(', ') || '—'] }))} />
+    }
+    if (selected.endsWith('workloads')) {
+      if (!records) return <p>{workloads.error?.message ?? 'Loading workloads…'}</p>
+      const rows = records.filter(w => selected === 'Loaded workloads' || selected === w.phase + ' workloads')
+      return <Table title={selected} headers={['Workload','Project','Phase','GPU request','Running / pending for']}
+        rows={rows.map(w => ({ key: w.id, cells: [w.name,w.projectName,w.phase,w.gpuRequested,elapsed(w)] }))} />
+    }
+    if (selected === 'Free GPUs' || selected === 'Allocated GPUs' || selected === 'Idle allocated GPUs' || selected === 'GPU nodes ready / total') {
+      const section = selected === 'Idle allocated GPUs' ? 'workloads' : 'nodes'
+      const rows = selected === 'GPU nodes ready / total'
+        ? [['Ready GPU nodes',nodes?.READY_GPU_NODES],['Total GPU nodes',nodes?.TOTAL_GPU_NODES]]
+        : [['Total GPUs',nodes?.TOTAL_GPUS],['Free GPUs',nodes?.FREE_GPUS],['Allocated GPUs',nodes?.ALLOCATED_GPUS],
+           ['Idle allocated GPUs',sections?.workloads?.IDLE_ALLOCATED_GPUS]]
+      return <><p>Run:ai cluster telemetry</p>
+        {selected === 'Free GPUs' && <p>GPU capacity that Run:ai reports as unallocated. A workload still needs to meet quota and scheduling requirements to use it.</p>}
+        {selected === 'Allocated GPUs' && <p>GPU capacity assigned to workloads. An assigned GPU still counts here when its compute utilization is 0%.</p>}
+        {selected === 'Idle allocated GPUs' && <p>GPUs that Run:ai reports as assigned to workloads and idle.</p>}
+        <Table title={selected} headers={['Metric','Count']} rows={rows.map(([label,value]) => ({ key: String(label), cells: [label,value] }))} />
+        {metrics.data?.errors[section] && <p role="status">{metrics.data.errors[section]}</p>}</>
+    }
+    if (!inventory) return <p>{metrics.data?.errors.gpuNodes ?? metrics.error?.message ?? 'Waiting for GPU inventory…'}</p>
+    if (selected !== 'Total GPUs' && snapshot.isPending) return <p>Loading node readiness…</p>
+    const target = {'GPUs up':'Ready','GPUs down':'NotReady','GPUs unknown':'Unknown'} as const
+    const matches = inventory.filter(n => n.gpuCount > 0 && (selected === 'Total GPUs' || statusFor(n.name) === target[selected as keyof typeof target]))
+    return <><p>Run:ai devices by host and Kubernetes readiness</p>
+      <Table title={selected} headers={['Node','GPU type','GPUs','Host readiness']}
+        rows={matches.map(n => ({ key:n.name, cells:[n.name,n.gpuType,n.gpuCount,statusFor(n.name)] }))} />
+      {(snapshot.error || snapshot.data?.errors.nodes) && <p role="status">{snapshot.error?.message ?? snapshot.data?.errors.nodes}</p>}</>
+  }
+  const quota = sections?.projectQuota
+  const names = [...new Set([...(records ?? []).map(w => w.projectName),...Object.keys(quota ?? {})])].sort()
+  const visible = (records ?? []).filter(w => !project || w.projectName === project)
+  const phases = [...new Set(visible.map(w => w.phase || 'Unknown'))]
+  const buckets = sections?.workloads?.pendingBuckets
+  const max = Math.max(1,...(buckets ?? []).map(b => b.count ?? 0))
+  const issueCount = failures.length + warnings.length
+  const alertTone = failures.length ? 'critical' : warnings.length || coverage.length ? 'warning' : checking ? 'pending' : 'ok'
+  return <section className="panel"><h2>Overview</h2>
+    <section className="overview-alerts" data-tone={alertTone} aria-labelledby="overview-alerts-title">
+      <div className="alert-heading">
+        <span className="alert-symbol" aria-hidden="true">{alertTone === 'ok' ? '✓' : alertTone === 'pending' ? '…' : '!'}</span>
+        <div><h3 id="overview-alerts-title">Downstream cluster alerts</h3>
+          <p role="status">{issueCount ? issueCount + (issueCount === 1 ? ' affected resource' : ' affected resources')
+            : checking ? 'Checking nodes and workloads…' : coverage.length ? 'Alert checks incomplete' : 'No active node or workload alerts'}</p>
+        </div>
+      </div>
+      {([{ label: 'Critical', items: failures }, { label: 'Warnings', items: warnings }]).map(({ label, items }) =>
+        items.length > 0 && <details className="alert-group" data-severity={label} key={label} open={label === 'Critical' || !failures.length}>
+          <summary><strong>{label}</strong><span>{items.length}</span></summary>
+          <ul>{items.map(({ resource, reason, findings }) => <li key={resource + reason}>
+            <strong>{resource}</strong><div>{reason && <span>{reason}</span>}
+              {findings?.map(f => <p className="pod-finding" key={f.pod}>
+                <strong>{f.reason || f.severity}</strong><br />{f.pod}
+              </p>)}</div></li>)}</ul>
+        </details>)}
+      {coverage.length > 0 && <div className="alert-coverage"><strong>Monitoring incomplete</strong>
+        <ul>{coverage.map((message,i) => <li key={i}>{message}</li>)}</ul></div>}
+    </section>
+    <MetricsInfo query={metrics} />
+    {workloads.isPending && <p>Loading workloads…</p>}
+    {workloads.error && <p role="alert">{workloads.error.message}</p>}
+    <p>GPU up and down counts use the Kubernetes readiness of each device’s host node. GPUs without a known node status are counted as unknown.</p>
+    {snapshot.data?.errors.nodes && <p role="status">Node readiness: {snapshot.data.errors.nodes}</p>}
+    {(['Nodes', 'GPUs', 'Workloads'] as const).map(group => <section className="metric-group" key={group}>
+      <h3>{group}</h3>
+      <div className="cards">{cards.filter(([label]) => {
+        if (label.endsWith('workloads')) return group === 'Workloads'
+        if (Object.hasOwn(nodeGroups, label)) return group === 'Nodes'
+        return group === 'GPUs'
+      }).map(([label,value]) => <button key={label} className="card card-button"
+      data-tone={typeof value === 'number' && value > 0 ? cardTones[label] : undefined} aria-haspopup="dialog"
+      onClick={() => { setSelected(label); dialog.current?.showModal() }}>
+      <span className="label">{label}</span><span className="number">{value ?? '—'}</span>
+    </button>)}</div></section>)}
+    <dialog className="overview-detail" ref={dialog} aria-labelledby="overview-detail-title" onClose={() => setSelected(null)}>
+      <header><h2 id="overview-detail-title">{selected} · {cards.find(([label]) => label === selected)?.[1] ?? (selected === 'GPUs unknown' ? 0 : '—')}</h2>
+        <button onClick={() => dialog.current?.close()}>Close</button></header>
+      {detail()}
+    </dialog>
+    <h3>Workloads by status</h3><label>Project <select value={project} onChange={e => setProject(e.target.value)}>
+      <option value="">All projects</option>{names.map(n => <option key={n}>{n}</option>)}</select></label>
+    {records && !visible.length && <p>No workloads for this selection.</p>}
+    {snapshot.error && <p role="alert">Kubernetes inventory: {snapshot.error.message}</p>}
+    {snapshot.data?.errors.pods && <p role="status">{snapshot.data.errors.pods}</p>}
+    {phases.map(phase => {
+      const group = visible.filter(w => (w.phase || 'Unknown') === phase)
+      const expanded = open.includes(phase)
+      return <section key={phase}><button aria-expanded={expanded} onClick={() => setOpen(prev => expanded ? prev.filter(v => v !== phase) : [...prev,phase])}>
+        {phase} ({group.length})</button>
+        {expanded && <Table title={phase+' workloads'} headers={['Workload','Project','GPU request','Running / pending for','Pod']}
+          rows={group.map(w => {
+            const pod = pods.get(w.id)
+            return { key: w.id, cells: [w.name,w.projectName,w.gpuRequested,elapsed(w),pod
+              ? <button onClick={() => onPod(pod.namespace,pod.name)}>{pod.name}</button> : snapshot.isPending ? 'Loading…' : '—'] }
+          })} />}</section>
+    })}
+    <h3>Pending workloads by pending time</h3>
+    {buckets?.map(b => <p key={b.bucket}>{b.bucket} <meter aria-label={b.bucket} min={0} max={max} value={b.count ?? 0} /> {b.count ?? '—'}</p>)}
+    {buckets?.length === 0 && <p>No pending-time buckets returned.</p>}
+    <h3>Projects</h3>
+    {(records || quota) && <Table title="Project GPU usage and workload counts" headers={['Project','GPU quota','GPUs allocated','Running','Pending','Total workloads']}
+      rows={names.map(name => {
+        const q = quota?.[name]
+        const mine = records?.filter(w => w.projectName === name)
+        return { key: name, cells: [name,q?.error ?? latest(q?.GPU_QUOTA),latest(q?.GPU_ALLOCATION),
+          mine?.filter(w => w.phase === 'Running').length,mine?.filter(w => w.phase === 'Pending').length,mine?.length] }
+      })} />}
+  </section>
+}

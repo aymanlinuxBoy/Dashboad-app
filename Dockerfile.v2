@@ -1,0 +1,45 @@
+# syntax=docker/dockerfile:1
+# dashboard-v2: the React frontend served by the FastAPI backend, in one container.
+# Build from the repository root:  docker build -f Dockerfile.v2 -t aimocont2020/dashboard-v2:<tag> .
+ARG KUBECTL_VERSION=v1.36.3
+
+FROM debian:bookworm-slim AS kubectl
+ARG KUBECTL_VERSION
+ARG TARGETARCH
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+ && curl -fsSLo /kubectl "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl" \
+ && curl -fsSLo /kubectl.sha256 "https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/${TARGETARCH}/kubectl.sha256" \
+ && echo "$(cat /kubectl.sha256)  /kubectl" | sha256sum -c - \
+ && chmod +x /kubectl
+
+# Vite 8 needs Node 20.19+ or 22.12+. Node is a build-time dependency only.
+FROM node:22-slim AS frontend
+WORKDIR /build
+COPY v2/frontend/package.json v2/frontend/package-lock.json ./
+RUN npm ci
+COPY v2/frontend/ ./
+RUN npm run build
+
+FROM python:3.12-slim
+COPY --from=kubectl /kubectl /usr/local/bin/kubectl
+RUN useradd --create-home --home-dir /home/appuser --uid 10001 appuser
+WORKDIR /app
+COPY v2/backend/requirements.txt ./v2/backend/requirements.txt
+RUN pip install --no-cache-dir -r v2/backend/requirements.txt
+# The FastAPI package loads the data classes from app-v2.py, four levels above api/legacy.py, so the
+# folder layout below must match the repository.
+COPY app-v2.py entrypoint.sh ./
+COPY config/ ./config/
+COPY v2/backend/api/ ./v2/backend/api/
+COPY --from=frontend /build/dist ./v2/frontend/dist
+# /data holds the data sources added in the UI. Mount a volume there to keep them across restarts.
+RUN chmod +x entrypoint.sh && mkdir /data && chown appuser /data
+USER appuser
+WORKDIR /app/v2/backend
+ENV HOME=/home/appuser \
+    FRONTEND_DIST=/app/v2/frontend/dist \
+    DATASOURCES_FILE=/data/datasources.json \
+    APP_COMMAND="python3 -m api"
+EXPOSE 8088
+# One uvicorn worker (set in api/__main__.py): the caches live in the process.
+ENTRYPOINT ["/app/entrypoint.sh"]

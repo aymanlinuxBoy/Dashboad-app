@@ -1,0 +1,112 @@
+import { useState } from 'react'
+import Logs from './Logs'
+import CustomTabEditor from './CustomTabEditor'
+import { PANELS, type PanelId } from './panels'
+import { loadCustomTabs, newTabId, saveCustomTabs, type CustomTab } from './customTabs'
+
+// Built-in tabs come first, in this order. Tabs the user made follow them.
+const BUILTIN: PanelId[] = ['overview', 'nodes', 'gpu', 'kubernetes', 'storage', 'availability', 'logs', 'status',
+  'promql', 'datasources']
+
+type Pod = { namespace: string; pod: string } | null
+
+export default function App() {
+  const [customTabs, setCustomTabs] = useState<CustomTab[]>(() => loadCustomTabs())
+  const [tab, setTab] = useState<string>('overview')
+  const [editing, setEditing] = useState<string | null>(null) // 'new', or the id of the tab being edited
+  const [pod, setPod] = useState<Pod>(null)
+
+  const tabs = [
+    ...BUILTIN.map(id => ({ id: id as string, label: PANELS[id].label })),
+    ...customTabs.map(t => ({ id: t.id, label: t.title })),
+  ]
+  const current = customTabs.find(t => t.id === tab) ?? null
+
+  // Opening a pod from Overview or from a custom tab goes to the built-in Logs tab with that pod.
+  function openPod(namespace: string, name: string) {
+    setPod({ namespace, pod: name })
+    setEditing(null)
+    setTab('logs')
+  }
+
+  function selectTab(id: string) {
+    if (id === 'logs') setPod(null)
+    setEditing(null)
+    setTab(id)
+  }
+
+  function saveTab(saved: CustomTab) {
+    const next = customTabs.some(t => t.id === saved.id)
+      ? customTabs.map(t => (t.id === saved.id ? saved : t))
+      : [...customTabs, saved]
+    setCustomTabs(next)
+    saveCustomTabs(next)
+    setEditing(null)
+    setTab(saved.id)
+  }
+
+  function deleteTab(id: string) {
+    const next = customTabs.filter(t => t.id !== id)
+    setCustomTabs(next)
+    saveCustomTabs(next)
+    setEditing(null)
+    if (tab === id) setTab('overview')
+  }
+
+  const editingTab = editing && editing !== 'new' ? customTabs.find(t => t.id === editing) ?? null : null
+
+  return (
+    <main className="shell">
+      <header>
+        <h1>Run:ai dashboard</h1>
+        <nav className="tabs" role="tablist" aria-label="Sections">
+          {tabs.map(({ id, label }, index) => <button key={id} id={'tab-' + id} role="tab"
+            aria-selected={tab === id} aria-controls="section-content" tabIndex={tab === id ? 0 : -1}
+            className={tab === id ? 'tab active' : 'tab'}
+            onClick={() => selectTab(id)}
+            onKeyDown={event => {
+              const destinations: Record<string, number> = {
+                ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
+                Home: 0, End: tabs.length - 1,
+              }
+              const next = destinations[event.key]
+              if (next === undefined) return
+              event.preventDefault()
+              const button = event.currentTarget.parentElement?.children[next] as HTMLButtonElement
+              button.focus()
+              button.click()
+            }}>{label}</button>)}
+        </nav>
+      </header>
+
+      <div className="customize-bar">
+        <button type="button" onClick={() => setEditing('new')}>+ New tab</button>
+        {current && <button type="button" onClick={() => setEditing(current.id)}>Edit this tab</button>}
+        {customTabs.length > 0 && <span className="muted">{customTabs.length} custom {customTabs.length === 1 ? 'tab' : 'tabs'} saved in this browser</span>}
+      </div>
+
+      {editing !== null ? (
+        <CustomTabEditor
+          key={editing}
+          initial={editingTab}
+          makeId={newTabId}
+          onSave={saveTab}
+          onDelete={deleteTab}
+          onCancel={() => setEditing(null)}
+        />
+      ) : (
+        <div id="section-content" role="tabpanel" aria-labelledby={'tab-' + tab}>
+          {current ? (
+            <div className="custom-tab">
+              {current.panels.map(id => <div key={id} className="custom-panel">{PANELS[id].render(openPod)}</div>)}
+            </div>
+          ) : (
+            BUILTIN.includes(tab as PanelId) && (tab === 'logs'
+              ? <Logs key={pod ? pod.namespace + '/' + pod.pod : 'logs'} initialPod={pod} />
+              : PANELS[tab as PanelId].render(openPod))
+          )}
+        </div>
+      )}
+    </main>
+  )
+}
