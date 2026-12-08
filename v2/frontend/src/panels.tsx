@@ -4,13 +4,14 @@ import { Overview, Nodes } from './ClusterMetrics'
 import Logs from './Logs'
 import GpuMetrics from './GpuMetrics'
 import Storage from './Storage'
+import NodeNetwork from './NodeNetwork'
 import Availability from './Availability'
 import SystemStatus from './SystemStatus'
 import PromQL from './PromQL'
 import DataSources from './DataSources'
 
 export type PanelId = 'overview' | 'nodes' | 'gpu' | 'kubernetes' | 'storage' | 'availability' | 'logs' | 'status'
-  | 'promql' | 'datasources' | 'availability-downstream'
+  | 'promql' | 'datasources' | 'availability-downstream' | 'network'
 
 type OpenPod = (namespace: string, pod: string) => void
 
@@ -22,6 +23,7 @@ export const PANELS: Record<PanelId, { label: string; render: (openPod: OpenPod)
   gpu: { label: 'GPU metrics', render: () => <GpuMetrics /> },
   kubernetes: { label: 'Kubernetes resources', render: () => <KubernetesResources /> },
   storage: { label: 'Storage', render: () => <Storage /> },
+  network: { label: 'Node network', render: () => <NodeNetwork /> },
   availability: { label: 'Availability', render: () => <Availability /> },
   logs: { label: 'Logs', render: () => <Logs /> },
   status: { label: 'System status', render: () => <SystemStatus /> },

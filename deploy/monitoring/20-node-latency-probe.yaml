@@ -1,0 +1,61 @@
+# ICMP latency probes from the blackbox exporter to each node's internal IP, one Probe per node so
+# the metrics carry the node name. Prometheus picks these up through its probeSelector
+# (release: kube-prometheus-stack). The IPs are the INTERNAL-IP values from `kubectl get nodes -o wide`;
+# update this file when a node is added, removed or re-addressed.
+# Note: the exporter pod runs on one node, so these measure latency from that node to each target.
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: node-latency-vmi3565261
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  jobName: node-latency
+  prober:
+    url: blackbox-exporter-prometheus-blackbox-exporter.monitoring.svc:9115
+  module: icmp
+  interval: 30s
+  targets:
+    staticConfig:
+      static: ["176.57.189.45"]
+      labels:
+        node: vmi3565261
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: node-latency-vmi3565262
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  jobName: node-latency
+  prober:
+    url: blackbox-exporter-prometheus-blackbox-exporter.monitoring.svc:9115
+  module: icmp
+  interval: 30s
+  targets:
+    staticConfig:
+      static: ["94.250.202.136"]
+      labels:
+        node: vmi3565262
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: node-latency-vmi3577894
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+spec:
+  jobName: node-latency
+  prober:
+    url: blackbox-exporter-prometheus-blackbox-exporter.monitoring.svc:9115
+  module: icmp
+  interval: 30s
+  targets:
+    staticConfig:
+      static: ["173.249.48.125"]
+      labels:
+        node: vmi3577894

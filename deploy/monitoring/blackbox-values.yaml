@@ -1,0 +1,17 @@
+# Values for prometheus-community/prometheus-blackbox-exporter, installed in the monitoring namespace.
+# Provides ICMP probes that the Probe in 20-node-latency-probe.yaml asks for.
+# Install: helm upgrade --install blackbox-exporter prometheus-community/prometheus-blackbox-exporter \
+#            -n monitoring -f deploy/monitoring/blackbox-values.yaml
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
+config:
+  modules:
+    icmp:
+      prober: icmp
+      timeout: 5s
+      icmp:
+        preferred_ip_protocol: ip4

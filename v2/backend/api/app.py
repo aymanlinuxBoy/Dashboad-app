@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from api.cache import logs_cache_key
+from api.network import build_network
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
 from api.legacy import REPO_ROOT, app_v2
 
@@ -230,6 +231,15 @@ def create_app(state):
             return _json(200, state.kube_views[view].storage())
         except Exception:
             return _error(502, 'Storage data unavailable. Check kubectl access to the monitoring namespace.')
+
+    @app.get('/api/node-network')
+    def node_network():
+        # NIC state, bonds, throughput, errors and ICMP latency per node, from Prometheus only.
+        try:
+            return _json(200, state.network_cache.get_or_compute(
+                'node-network', 25, lambda: build_network(state.kube._prom)))
+        except Exception:
+            return _error(502, 'Node network data unavailable. Check Prometheus access from the monitoring namespace.')
 
     @app.get('/api/metrics')
     def metrics():

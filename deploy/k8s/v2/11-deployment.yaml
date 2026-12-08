@@ -55,8 +55,9 @@ spec:
             capabilities:
               drop: ["ALL"]
           resources:
+            # 50m, not 100m: the workers are nearly full on CPU requests and the pod could not schedule.
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 192Mi
             limits:
               cpu: 500m
