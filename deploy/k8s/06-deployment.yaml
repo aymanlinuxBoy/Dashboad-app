@@ -47,8 +47,9 @@ spec:
             capabilities:
               drop: ["ALL"]
           resources:
+            # 50m: the workers are nearly full on CPU requests; 100m leaves the pod Pending.
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 128Mi
             limits:
               cpu: 500m

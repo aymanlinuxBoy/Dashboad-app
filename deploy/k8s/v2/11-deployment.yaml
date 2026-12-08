@@ -73,6 +73,7 @@ spec:
                   value: "dashboard-v2.runai-dashboard.svc:8088"
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 5 # the pod is CPU-throttled; the 1 s default timed out under load
           livenessProbe:
             httpGet:
               path: /
@@ -82,6 +83,7 @@ spec:
                   value: "dashboard-v2.runai-dashboard.svc:8088"
             initialDelaySeconds: 10
             periodSeconds: 30
+            timeoutSeconds: 5
       volumes:
         - name: upstream-kubeconfig
           secret:
