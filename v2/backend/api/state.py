@@ -22,6 +22,7 @@ class State:
     log_cache: TTLCache = field(default_factory=TTLCache)  # raw /api/logs responses
     log_ttl: float = 20.0        # seconds a log response stays fresh
     network_cache: TTLCache = field(default_factory=TTLCache)  # node network report, 25 s
+    disk_cache: TTLCache = field(default_factory=TTLCache)     # disk health report per cluster, 25 s
     collector: Optional[object] = None  # background collector; None when disabled
     datasources: DataSourceStore = field(default_factory=DataSourceStore)  # in memory unless a path is given
     promql: Optional[PromQL] = None     # set in __post_init__ from datasources

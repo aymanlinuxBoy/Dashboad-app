@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getJson, type Cluster } from './api'
+import DiskHealth from './DiskHealth'
 
 type Metric = number | null
 type DiskRates = { diskIops: Metric; diskMBps: Metric }
@@ -83,5 +84,6 @@ export default function Storage() {
     {query.isPending && <p>Loading storage metrics…</p>}
     {query.isError && <p className="error" role="alert">{query.error.message}</p>}
     {query.data && <Report data={query.data} />}
+    <DiskHealth cluster={cluster} />
   </section>
 }

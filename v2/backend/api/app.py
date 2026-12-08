@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from api.cache import logs_cache_key
+from api.disk_health import build_disk_health
 from api.network import build_network
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
 from api.legacy import REPO_ROOT, app_v2
@@ -240,6 +241,18 @@ def create_app(state):
                 'node-network', 25, lambda: build_network(state.kube._prom)))
         except Exception:
             return _error(502, 'Node network data unavailable. Check Prometheus access from the monitoring namespace.')
+
+    @app.get('/api/disk-health')
+    def disk_health(cluster: str = ''):
+        # Filesystem space, inodes, read/write latency, queue depth and iowait for the chosen cluster.
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        try:
+            return _json(200, state.disk_cache.get_or_compute(
+                'disk-health:' + view, 25, lambda: build_disk_health(state.kube_views[view]._prom)))
+        except Exception:
+            return _error(502, 'Disk health data unavailable. Check Prometheus access from the monitoring namespace.')
 
     @app.get('/api/metrics')
     def metrics():
