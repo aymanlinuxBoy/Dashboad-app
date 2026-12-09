@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from api.cache import TTLCache, logs_cache_key
 from api.alert_rules import RULES_PATH, RuleError, RuleWriter, add_health
+from api.node_alerts import build as build_node_alert
 from api.disk_health import build_disk_health
 from api.network import build_network
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
@@ -51,6 +52,16 @@ class AlertRuleIn(BaseModel):
     for_: str = Field(alias='for', max_length=10)
     severity: str = Field(max_length=10)
     summary: str = Field(default='', max_length=300)
+
+
+class NodeAlertIn(BaseModel):
+    node: str = Field(max_length=80)
+    metric: str = Field(max_length=10)
+    operator: str = Field(default='>', max_length=1)
+    threshold: int | None = None
+    for_: str = Field(default='5m', alias='for', max_length=10)
+    severity: str = Field(default='warning', max_length=10)
+    preview: bool = False
 
 
 class QueryIn(BaseModel):
@@ -311,6 +322,36 @@ def create_app(state):
             errors['health'] = 'Prometheus rule status is not reachable. Rules are listed without state.'
             rows = add_health(rows, {})
         return _json(200, {'rules': rows, 'errors': errors})
+
+    def _node_instances():
+        """node name -> exporter instance with port, for example {'vmi3565261': '176.57.189.45:9100'}."""
+        data = json.loads(state.kube._raw_text(
+            '/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?'
+            + 'query=node_uname_info'))
+        out = {}
+        for r in data.get('data', {}).get('result', []):
+            name = r['metric'].get('nodename')
+            if name and r['metric'].get('instance'):
+                out[name] = r['metric']['instance']
+        return out
+
+    @app.post('/api/node-alerts')
+    def node_alert(body: NodeAlertIn):
+        # Plain choices (metric, operator, threshold) become a fixed rule scoped to one node.
+        try:
+            fields = build_node_alert(_node_instances(), body.node, body.metric, body.operator,
+                                      body.threshold, body.for_, body.severity)
+        except RuleError as e:
+            return _error(400, str(e))
+        except Exception:
+            return _error(502, 'Node list unavailable. Check Prometheus access from the monitoring namespace.')
+        if body.preview:
+            return _json(200, {'preview': fields})
+        try:
+            _rule_writer().create(fields['alert'], fields['expr'], fields['for'], fields['severity'], fields['summary'])
+        except RuleError as e:
+            return _error(400, str(e))
+        return _json(201, {'created': fields['alert']})
 
     @app.post('/api/alert-rules')
     def create_alert_rule(body: AlertRuleIn):

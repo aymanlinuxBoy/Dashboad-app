@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getJson, type WorkloadHealth } from './api'
+import NodeAlertForm from './NodeAlertForm'
 
 const cardTones: Record<string, string> = {
   'Ready nodes': 'ok', 'GPUs up': 'ok', 'Running workloads': 'ok',
@@ -88,6 +89,7 @@ export function Nodes() {
   const metrics = useMetrics()
   const inventory = metrics.data?.sections.gpuNodes
   const { snapshot, statusFor } = useNodeReadiness()
+  const [selected, setSelected] = useState<string | null>(null)
   function readyCount(type: string) {
     const states = inventory?.nodes.filter(n => n.gpuType === type).map(n => statusFor(n.name)) ?? []
     if (states.includes('Loading…')) return 'Loading…'
@@ -102,8 +104,10 @@ export function Nodes() {
       <Table title="GPU nodes by type" headers={['GPU type','Nodes','Ready','GPUs','GPU memory (GiB)']}
         rows={inventory.byType.map(t => ({ key: t.gpuType, cells: [t.gpuType,t.nodes,readyCount(t.gpuType),t.gpus,t.gpuMemoryGiB] }))} />
       <h3>Node inventory</h3>
-      <Table title="Node inventory" headers={['Node','Kubernetes readiness','Node pool','GPU type','GPUs','GPU memory (GiB)']}
-        rows={inventory.nodes.map(n => ({ key: n.name, cells: [n.name,<span key="readiness" className={'status ' + (statusFor(n.name) === 'Ready' ? 'healthy' : statusFor(n.name) === 'NotReady' ? 'critical' : 'info')}>{statusFor(n.name)}</span>,n.nodePool,n.gpuType,n.gpuCount,n.gpuMemoryGiB] }))} />
+      <Table title="Node inventory" headers={['Node','Kubernetes readiness','Node pool','GPU type','GPUs','GPU memory (GiB)','Alerts']}
+        rows={inventory.nodes.map(n => ({ key: n.name, cells: [n.name,<span key="readiness" className={'status ' + (statusFor(n.name) === 'Ready' ? 'healthy' : statusFor(n.name) === 'NotReady' ? 'critical' : 'info')}>{statusFor(n.name)}</span>,n.nodePool,n.gpuType,n.gpuCount,n.gpuMemoryGiB,
+          <button key="alerts" type="button" aria-label={'Set alerts for ' + n.name} onClick={() => setSelected(n.name)}>Set alert</button>] }))} />
+      {selected && <NodeAlertForm key={selected} node={selected} onClose={() => setSelected(null)} />}
     </>}
   </section>
 }
