@@ -1,0 +1,26 @@
+# Lets the dashboard ServiceAccount manage alert rules in the monitoring namespace, and nothing else
+# there. The backend only touches PrometheusRule objects labelled app.kubernetes.io/managed-by=runai-dashboard.
+# Apply by hand with an admin kubeconfig; CI does not apply this file.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: runai-dashboard-alert-rules
+  namespace: monitoring
+rules:
+  - apiGroups: ["monitoring.coreos.com"]
+    resources: ["prometheusrules"]
+    verbs: ["get", "list", "create", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: runai-dashboard-alert-rules
+  namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: runai-dashboard-alert-rules
+subjects:
+  - kind: ServiceAccount
+    name: runai-dashboard
+    namespace: runai-dashboard

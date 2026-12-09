@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from api.cache import TTLCache, logs_cache_key
+from api.alert_rules import RULES_PATH, RuleError, RuleWriter, add_health
 from api.disk_health import build_disk_health
 from api.network import build_network
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
@@ -42,6 +43,14 @@ DS_ID = re.compile(r'ds-[0-9a-f]{8}')
 class DataSourceIn(BaseModel):
     name: str = Field(max_length=NAME_MAX * 4)  # the store checks the trimmed length
     url: str = Field(max_length=URL_MAX * 4)
+
+
+class AlertRuleIn(BaseModel):
+    alert: str = Field(max_length=80)
+    expr: str = Field(max_length=600)
+    for_: str = Field(alias='for', max_length=10)
+    severity: str = Field(max_length=10)
+    summary: str = Field(default='', max_length=300)
 
 
 class QueryIn(BaseModel):
@@ -283,6 +292,41 @@ def create_app(state):
                 'disk-health:' + view, 25, lambda: build_disk_health(state.kube_views[view]._prom)))
         except Exception:
             return _error(502, 'Disk health data unavailable. Check Prometheus access from the monitoring namespace.')
+
+    def _rule_writer():
+        return RuleWriter(state.kube.kubectl, state.kube.context)
+
+    @app.get('/api/alert-rules')
+    def list_alert_rules():
+        # Rules the dashboard manages, with the state Prometheus reports for each one.
+        try:
+            rows = _rule_writer().list()
+        except RuleError as e:
+            return _error(502, str(e))
+        errors = {}
+        try:
+            prom = json.loads(state.kube._raw_text(RULES_PATH)).get('data', {})
+            rows = add_health(rows, prom)
+        except Exception:
+            errors['health'] = 'Prometheus rule status is not reachable. Rules are listed without state.'
+            rows = add_health(rows, {})
+        return _json(200, {'rules': rows, 'errors': errors})
+
+    @app.post('/api/alert-rules')
+    def create_alert_rule(body: AlertRuleIn):
+        try:
+            fields = _rule_writer().create(body.alert, body.expr, body.for_, body.severity, body.summary)
+        except RuleError as e:
+            return _error(400, str(e))
+        return _json(201, {'created': fields['alert']})
+
+    @app.delete('/api/alert-rules/{alert}')
+    def delete_alert_rule(alert: str):
+        try:
+            _rule_writer().delete(alert)
+        except RuleError as e:
+            return _error(400, str(e))
+        return _json(200, {'deleted': alert})
 
     @app.get('/api/metrics')
     def metrics():
