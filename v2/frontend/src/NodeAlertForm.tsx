@@ -19,6 +19,23 @@ export default function NodeAlertForm({ node, onClose }: { node: string; onClose
   const [forDuration, setForDuration] = useState('5m')
   const [severity, setSeverity] = useState('warning')
   const [created, setCreated] = useState('')
+  const [phrase, setPhrase] = useState('')
+  const [filled, setFilled] = useState('')
+
+  // Reads the sentence on the server and copies what it found into the dropdowns below.
+  const parse = useMutation({
+    mutationFn: () => sendJson<{ choices: { metric: string; operator: string | null; threshold: number | null;
+      for: string | null; severity: string | null } }>('POST', '/api/node-alerts/parse', { text: phrase }),
+    onSuccess: ({ choices }) => {
+      setMetric(choices.metric)
+      if (choices.operator) setOperator(choices.operator)
+      if (choices.threshold != null) setThreshold(String(choices.threshold))
+      if (choices.for) setForDuration(choices.for)
+      if (choices.severity) setSeverity(choices.severity)
+      setFilled('Filled in from your sentence. Check the choices below, then Show rule or Create alert.')
+    },
+    onError: () => setFilled(''),
+  })
 
   const isReady = metric === 'ready'
   const body = () => ({
@@ -47,6 +64,14 @@ export default function NodeAlertForm({ node, onClose }: { node: string; onClose
 
   return <section className="panel node-alert">
     <h3>Alerts for {node}</h3>
+    <div className="controls">
+      <label className="wide">Describe it <input value={phrase} onChange={e => setPhrase(e.target.value)}
+        placeholder="alert me when CPU above 70% for 5m critical" size={50} /></label>
+      <button type="button" onClick={() => parse.mutate()} disabled={!phrase.trim() || parse.isPending}>
+        {parse.isPending ? 'Reading…' : 'Fill in'}</button>
+    </div>
+    {parse.isError && <p className="error" role="alert">{parse.error.message}</p>}
+    {filled && <p role="status">{filled}</p>}
     <form onSubmit={submit} aria-label={'Alert for ' + node} className="sentence">
       <p>
         Alert me when{' '}

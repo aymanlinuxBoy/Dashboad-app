@@ -63,3 +63,69 @@ def build(names, node, metric, operator, threshold, for_, severity):
 
     # Same checks as the Alert rules tab: name, one-line expression, duration, severity.
     return validate(alert, expr, for_, severity, summary)
+
+
+# ---- Plain-text phrase -> choices. Deterministic: only the words below are understood. ----
+
+_METRIC_WORDS = [
+    (re.compile(r'\b(cpu|processor)\b'), 'cpu'),
+    (re.compile(r'\b(memory|ram|mem)\b'), 'memory'),
+    (re.compile(r'\b(not\s*ready|notready)\b'), 'ready'),
+]
+_OPERATOR_WORDS = [
+    (re.compile(r'\b(above|over|more than|greater than|higher than)\b'), '>'),
+    (re.compile(r'\b(below|under|less than|lower than)\b'), '<'),
+]
+_THRESHOLD = re.compile(r'(\d{1,3})\s*(%|percent\b)?')
+_DURATION = re.compile(r'\bfor\s*(\d{1,3})\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)\b')
+_SEVERITY = re.compile(r'\b(critical|warning|info)\b')
+_UNIT = {'s': 's', 'sec': 's', 'secs': 's', 'second': 's', 'seconds': 's',
+         'm': 'm', 'min': 'm', 'mins': 'm', 'minute': 'm', 'minutes': 'm',
+         'h': 'h', 'hr': 'h', 'hrs': 'h', 'hour': 'h', 'hours': 'h'}
+PHRASE_MAX = 200
+
+
+def parse_phrase(text):
+    """Reads a sentence such as 'alert me when CPU above 70% for 5 minutes, critical'.
+    Returns the choices it found (metric, operator, threshold, for, severity). Fields not in the
+    text are None, so the form keeps its current value for them. Raises RuleError if the metric is
+    missing, or if a metric that needs a threshold has no operator or threshold."""
+    t = (text or '').strip().lower()
+    if not t or len(t) > PHRASE_MAX:
+        raise RuleError('Describe the alert in one sentence, up to %d characters.' % PHRASE_MAX)
+
+    metric = None
+    for pattern, key in _METRIC_WORDS:
+        if pattern.search(t):
+            metric = key
+            break
+    if metric is None:
+        raise RuleError('I could not find the metric. Use CPU, memory or "not Ready".')
+
+    if metric == 'ready':
+        operator = threshold = None
+    else:
+        operator = None
+        for pattern, op in _OPERATOR_WORDS:
+            if pattern.search(t):
+                operator = op
+                break
+        if operator is None:
+            raise RuleError('I could not find "above" or "below" for %s.' % metric)
+        # Read the number after the operator word. The duration ("for 5m") is removed first, so its
+        # number is never taken as the threshold.
+        without_duration = _DURATION.sub(' ', t)
+        op_words = _OPERATOR_WORDS[0][0] if operator == '>' else _OPERATOR_WORDS[1][0]
+        after = op_words.search(without_duration)
+        tail = without_duration[after.end():] if after else ''
+        m = _THRESHOLD.search(tail)
+        if not m:
+            raise RuleError('I could not find the threshold, for example "above 70%".')
+        threshold = int(m.group(1))
+
+    d = _DURATION.search(t)
+    duration = '%s%s' % (d.group(1), _UNIT[d.group(2)]) if d else None
+    s = _SEVERITY.search(t)
+    severity = s.group(1) if s else None
+    return {'metric': metric, 'operator': operator, 'threshold': threshold,
+            'for': duration, 'severity': severity}

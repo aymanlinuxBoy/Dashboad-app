@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field
 
 from api.cache import TTLCache, logs_cache_key
 from api.alert_rules import RULES_PATH, RuleError, RuleWriter, add_health
-from api.node_alerts import build as build_node_alert
+from api.node_alerts import build as build_node_alert, parse_phrase
 from api.disk_health import build_disk_health
 from api.network import build_network
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
@@ -62,6 +62,10 @@ class NodeAlertIn(BaseModel):
     for_: str = Field(default='5m', alias='for', max_length=10)
     severity: str = Field(default='warning', max_length=10)
     preview: bool = False
+
+
+class PhraseIn(BaseModel):
+    text: str = Field(max_length=400)
 
 
 class QueryIn(BaseModel):
@@ -334,6 +338,14 @@ def create_app(state):
             if name and r['metric'].get('instance'):
                 out[name] = r['metric']['instance']
         return out
+
+    @app.post('/api/node-alerts/parse')
+    def parse_node_alert(body: PhraseIn):
+        # Reads a plain sentence into the form's choices. Nothing is created here.
+        try:
+            return _json(200, {'choices': parse_phrase(body.text)})
+        except RuleError as e:
+            return _error(400, str(e))
 
     @app.post('/api/node-alerts')
     def node_alert(body: NodeAlertIn):
