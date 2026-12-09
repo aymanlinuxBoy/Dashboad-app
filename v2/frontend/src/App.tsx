@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import Logs from './Logs'
 import CustomTabEditor from './CustomTabEditor'
-import { PANELS, type PanelId } from './panels'
+import { PANELS, isPanelId, type PanelId } from './panels'
+import { SavedQueryPanel } from './PromQL'
+import { useSavedQueries } from './savedQueries'
 import { loadCustomTabs, newTabId, saveCustomTabs, type CustomTab } from './customTabs'
 
 // Built-in tabs come first, in this order. Tabs the user made follow them.
@@ -15,6 +17,8 @@ export default function App() {
   const [tab, setTab] = useState<string>('overview')
   const [editing, setEditing] = useState<string | null>(null) // 'new', or the id of the tab being edited
   const [pod, setPod] = useState<Pod>(null)
+  const savedQueries = useSavedQueries()
+  const queries = savedQueries.data ?? []
 
   const tabs = [
     ...BUILTIN.map(id => ({ id: id as string, label: PANELS[id].label })),
@@ -89,6 +93,7 @@ export default function App() {
         <CustomTabEditor
           key={editing}
           initial={editingTab}
+          queries={queries}
           makeId={newTabId}
           onSave={saveTab}
           onDelete={deleteTab}
@@ -98,7 +103,12 @@ export default function App() {
         <div id="section-content" role="tabpanel" aria-labelledby={'tab-' + tab}>
           {current ? (
             <div className="custom-tab">
-              {current.panels.map(id => <div key={id} className="custom-panel">{PANELS[id].render(openPod)}</div>)}
+              {current.panels.map(id => {
+                if (isPanelId(id)) return <div key={id} className="custom-panel">{PANELS[id].render(openPod)}</div>
+                // A saved query that was deleted is skipped, so the rest of the tab still shows.
+                const query = queries.find(q => q.id === id)
+                return query ? <div key={id} className="custom-panel"><SavedQueryPanel query={query} /></div> : null
+              })}
             </div>
           ) : (
             BUILTIN.includes(tab as PanelId) && (tab === 'logs'

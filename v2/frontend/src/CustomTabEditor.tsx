@@ -1,23 +1,25 @@
 import { useId, useState, type FormEvent } from 'react'
-import { PANELS, PANEL_IDS, type PanelId } from './panels'
+import { PANELS, PANEL_IDS } from './panels'
 import type { CustomTab } from './customTabs'
+import type { SavedQuery } from './savedQueries'
 
 type Props = {
   initial: CustomTab | null
+  queries: SavedQuery[]
   makeId: () => string
   onSave: (tab: CustomTab) => void
   onDelete: (id: string) => void
   onCancel: () => void
 }
 
-export default function CustomTabEditor({ initial, makeId, onSave, onDelete, onCancel }: Props) {
+export default function CustomTabEditor({ initial, queries, makeId, onSave, onDelete, onCancel }: Props) {
   const headingId = useId()
   const [title, setTitle] = useState(initial?.title ?? '')
-  const [picked, setPicked] = useState<PanelId[]>(initial?.panels ?? [])
+  const [picked, setPicked] = useState<string[]>(initial?.panels ?? [])
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const ready = title.trim().length > 0 && picked.length > 0
 
-  function toggle(id: PanelId) {
+  function toggle(id: string) {
     setPicked(current => current.includes(id) ? current.filter(p => p !== id) : [...current, id])
   }
 
@@ -27,8 +29,11 @@ export default function CustomTabEditor({ initial, makeId, onSave, onDelete, onC
     onSave({
       id: initial?.id ?? makeId(),
       title: title.trim().slice(0, 40),
-      // Keep the panels in the same order as the built-in tabs, so every custom tab is laid out the same way.
-      panels: PANEL_IDS.filter(id => picked.includes(id)),
+      // Built-in panels first, in their usual order, then saved queries in the order they were saved.
+      panels: [
+        ...PANEL_IDS.filter(id => picked.includes(id)),
+        ...queries.filter(q => picked.includes(q.id)).map(q => q.id),
+      ],
     })
   }
 
@@ -46,6 +51,10 @@ export default function CustomTabEditor({ initial, makeId, onSave, onDelete, onC
         {PANEL_IDS.map(id => <label key={id} className="panel-choice">
           <input type="checkbox" checked={picked.includes(id)} onChange={() => toggle(id)} />
           <span>{PANELS[id].label}</span>
+        </label>)}
+        {queries.map(q => <label key={q.id} className="panel-choice">
+          <input type="checkbox" checked={picked.includes(q.id)} onChange={() => toggle(q.id)} />
+          <span>{q.title} <span className="muted">(saved query)</span></span>
         </label>)}
       </fieldset>
 

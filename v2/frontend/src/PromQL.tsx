@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, sendJson, type DataSource, type QueryResult, type QuerySeries } from './api'
+import { MAX_SAVED, newQueryId, saveSavedQueries, useSavedQueries, type SavedQuery, type Visual } from './savedQueries'
 
 // Colour-blind-safe hues for the first six series. Series past six are drawn in grey, not with more hues.
 const COLOURS = ['#2563eb', '#16a34a', '#ea580c', '#9333ea', '#0891b2', '#db2777']
@@ -12,14 +13,13 @@ const WINDOWS = [
   { minutes: 1440, label: 'Last 24 hours' },
   { minutes: 10080, label: 'Last 7 days' },
 ]
-const VISUALS = [
+const VISUALS: { id: Visual; label: string }[] = [
   { id: 'line', label: 'Line chart' },
   { id: 'stat', label: 'Stat tiles' },
   { id: 'bar', label: 'Bar chart (latest)' },
   { id: 'gauge', label: 'Gauge (first series, latest)' },
   { id: 'table', label: 'Table (latest)' },
-] as const
-type Visual = (typeof VISUALS)[number]['id']
+]
 
 // Step in seconds for a window, so each chart has a few hundred points at most.
 function stepFor(minutes: number) {
@@ -127,6 +127,51 @@ function Table({ series, expr, unit }: { series: QuerySeries[]; expr: string; un
   </table></div>
 }
 
+// The chart, tiles, bars, gauge or table for a query result. Shared by the PromQL tab and saved panels.
+export function QueryOutput({ data, visual, unit, gaugeMin, gaugeMax }: {
+  data: QueryResult; visual: Visual; unit: string; gaugeMin: number; gaugeMax: number
+}) {
+  return <>
+    {data.truncated && <p role="status">Showing the first 20 series. The query returned more.</p>}
+    {data.series.length === 0 && <p className="muted">The query returned no series for this window.</p>}
+
+    {data.series.length > 0 && visual === 'line' && <>
+      {data.series.length > COLOURS.length && <p className="muted">Series past {COLOURS.length} are drawn in grey.</p>}
+      <LineChart series={data.series} start={data.start} end={data.end} unit={unit} />
+      <ul className="promql-legend" aria-label="Series">
+        {data.series.map((s, i) => <li key={i}>
+          <i style={{ background: i < COLOURS.length ? COLOURS[i] : OTHER }} />
+          {seriesName(s.labels, data.expr)}
+        </li>)}
+      </ul>
+    </>}
+    {data.series.length > 0 && visual === 'stat' && <StatTiles series={data.series} expr={data.expr} unit={unit} />}
+    {data.series.length > 0 && visual === 'bar' && <BarChart series={data.series} expr={data.expr} unit={unit} />}
+    {data.series.length > 0 && visual === 'gauge' && <Gauge series={data.series} unit={unit} min={gaugeMin} max={gaugeMax} />}
+    {data.series.length > 0 && visual === 'table' && <Table series={data.series} expr={data.expr} unit={unit} />}
+  </>
+}
+
+// A saved query shown on a custom tab. It runs again every 30 seconds.
+export function SavedQueryPanel({ query }: { query: SavedQuery }) {
+  const result = useQuery({
+    queryKey: ['promql', { datasource: query.datasource, expr: query.expr, minutes: query.minutes }],
+    queryFn: () => sendJson<QueryResult>('POST', '/api/query', {
+      datasource: query.datasource, expr: query.expr, minutes: query.minutes, step: stepFor(query.minutes),
+    }),
+    refetchInterval: 30000,
+  })
+  return <section className="panel saved-query">
+    <h3>{query.title}</h3>
+    {result.isPending && <p role="status">Running query…</p>}
+    {result.isError && <p className="error" role="alert">{result.error.message}</p>}
+    {result.data && <>
+      <p className="muted">{result.data.source} · step {result.data.step} s · refreshed {new Date(result.data.updatedAt).toLocaleTimeString()}</p>
+      <QueryOutput data={result.data} visual={query.visual} unit={query.unit} gaugeMin={query.gaugeMin} gaugeMax={query.gaugeMax} />
+    </>}
+  </section>
+}
+
 export default function PromQL() {
   const sources = useQuery({
     queryKey: ['datasources'],
@@ -142,6 +187,10 @@ export default function PromQL() {
   const [gaugeMax, setGaugeMax] = useState(100)
   // The query that is on screen. The 30-second auto-refresh re-runs it.
   const [submitted, setSubmitted] = useState<{ datasource: string; expr: string; minutes: number } | null>(null)
+  const queryClient = useQueryClient()
+  const saved = useSavedQueries()
+  const savedList = saved.data ?? []
+  const [note, setNote] = useState('')
 
   const result = useQuery({
     queryKey: ['promql', submitted],
@@ -160,6 +209,37 @@ export default function PromQL() {
   function run(event: FormEvent) {
     event.preventDefault()
     if (chosen) setSubmitted({ datasource: chosen.id, expr: expr.trim(), minutes })
+  }
+
+  function writeSaved(next: SavedQuery[]) {
+    saveSavedQueries(next)
+    queryClient.setQueryData(['saved-queries'], next)
+  }
+
+  // Saves the query on screen, with the chart type and unit the user has chosen.
+  function saveToDashboard() {
+    if (!submitted) return
+    if (savedList.length >= MAX_SAVED) {
+      setNote(`You can save up to ${MAX_SAVED} queries. Delete one first.`)
+      return
+    }
+    writeSaved([...savedList, {
+      id: newQueryId(),
+      title: title.trim() || submitted.expr.slice(0, 60),
+      datasource: submitted.datasource,
+      expr: submitted.expr,
+      minutes: submitted.minutes,
+      visual,
+      unit: unit.trim(),
+      gaugeMin,
+      gaugeMax,
+    }])
+    setNote('Saved. Add it to a tab with New tab or Edit this tab.')
+  }
+
+  function removeSaved(id: string) {
+    writeSaved(savedList.filter(q => q.id !== id))
+    setNote('')
   }
 
   const data = result.data
@@ -200,29 +280,24 @@ export default function PromQL() {
       <button type="submit" className="primary-action" disabled={!runnable || result.isFetching}>
         {result.isFetching ? 'Running…' : 'Run query'}
       </button>
+      <button type="button" disabled={!submitted || result.isFetching} onClick={saveToDashboard}>Save to dashboard</button>
     </form>}
+    {note && <p role="status">{note}</p>}
 
     {result.isError && <p className="error" role="alert">{result.error.message}</p>}
     {data && <>
       <h3>{shownTitle}</h3>
       <p className="muted">{data.source} · step {data.step} s · refreshed {new Date(data.updatedAt).toLocaleTimeString()}</p>
-      {data.truncated && <p role="status">Showing the first 20 series. The query returned more.</p>}
-      {data.series.length === 0 && <p className="muted">The query returned no series for this window.</p>}
-
-      {data.series.length > 0 && visual === 'line' && <>
-        {data.series.length > COLOURS.length && <p className="muted">Series past {COLOURS.length} are drawn in grey.</p>}
-        <LineChart series={data.series} start={data.start} end={data.end} unit={unit} />
-        <ul className="promql-legend" aria-label="Series">
-          {data.series.map((s, i) => <li key={i}>
-            <i style={{ background: i < COLOURS.length ? COLOURS[i] : OTHER }} />
-            {seriesName(s.labels, data.expr)}
-          </li>)}
-        </ul>
-      </>}
-      {data.series.length > 0 && visual === 'stat' && <StatTiles series={data.series} expr={data.expr} unit={unit} />}
-      {data.series.length > 0 && visual === 'bar' && <BarChart series={data.series} expr={data.expr} unit={unit} />}
-      {data.series.length > 0 && visual === 'gauge' && <Gauge series={data.series} unit={unit} min={gaugeMin} max={gaugeMax} />}
-      {data.series.length > 0 && visual === 'table' && <Table series={data.series} expr={data.expr} unit={unit} />}
+      <QueryOutput data={data} visual={visual} unit={unit} gaugeMin={gaugeMin} gaugeMax={gaugeMax} />
     </>}
+
+    {savedList.length > 0 && <div className="saved-list">
+      <h3>Saved queries</h3>
+      <p className="muted">Saved in this browser. Tick them in the tab editor (New tab or Edit this tab) to show them on a tab.</p>
+      <ul>{savedList.map(q => <li key={q.id}>
+        <strong>{q.title}</strong> <code>{q.expr}</code>{' '}
+        <button type="button" onClick={() => removeSaved(q.id)}>Delete</button>
+      </li>)}</ul>
+    </div>}
   </section>
 }

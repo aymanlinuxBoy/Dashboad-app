@@ -1,7 +1,9 @@
-import { isPanelId, type PanelId } from './panels'
+import { isPanelId } from './panels'
+import { isQueryId } from './savedQueries'
 
 // A tab a user made. Saved in this browser only, so it does not change what other people see.
-export type CustomTab = { id: string; title: string; panels: PanelId[] }
+// Each entry in panels is a built-in panel id, or the id of a saved query ('q-...').
+export type CustomTab = { id: string; title: string; panels: string[] }
 
 const STORAGE_KEY = 'dashboard.customTabs.v1'
 const MAX_TITLE = 40
@@ -22,7 +24,8 @@ export function loadCustomTabs(): CustomTab[] {
       if (typeof id !== 'string' || !id.startsWith('custom-')) return []
       if (typeof title !== 'string' || !title.trim()) return []
       if (!Array.isArray(panels)) return []
-      return [{ id, title: title.trim().slice(0, MAX_TITLE), panels: panels.filter(isPanelId) }]
+      const kept = panels.filter((p): p is string => isPanelId(p) || isQueryId(p))
+      return [{ id, title: title.trim().slice(0, MAX_TITLE), panels: kept }]
     })
   } catch {
     return []
