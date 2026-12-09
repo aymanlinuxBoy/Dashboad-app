@@ -4,10 +4,12 @@ same error messages and status codes, and the same response headers.
 Endpoints are plain `def`, not `async def`. The Run:ai and kubectl clients block, and FastAPI runs
 `def` endpoints in a thread pool, so one slow call does not stall the others.
 """
+import json
 import os
 import re
 import time
 from pathlib import Path
+from urllib.request import urlopen
 from urllib.error import HTTPError, URLError
 
 from fastapi import FastAPI, Response
@@ -15,7 +17,7 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from api.cache import logs_cache_key
+from api.cache import TTLCache, logs_cache_key
 from api.disk_health import build_disk_health
 from api.network import build_network
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
@@ -126,6 +128,34 @@ def create_app(state):
     @app.get('/')
     def index():
         return Response(content=page.read_bytes(), media_type='text/html; charset=utf-8')
+
+    alertmanager = os.environ.get('ALERTMANAGER_URL', 'http://kube-prometheus-stack-alertmanager.monitoring.svc:9093').rstrip('/')
+    alert_cache = TTLCache(max_entries=1)
+
+    def fetch_alerts():
+        with urlopen(alertmanager + '/api/v2/alerts', timeout=8) as response:
+            entries = json.load(response)
+        if not isinstance(entries, list):
+            raise ValueError('Unexpected alert response')
+        rows = []
+        for entry in entries:
+            labels = entry['labels']
+            resource = next((labels[k] for k in ('persistentvolumeclaim', 'pod', 'deployment', 'node', 'instance', 'job')
+                             if labels.get(k)), '')
+            rows.append({'id': entry['fingerprint'], 'name': labels['alertname'],
+                         'severity': labels.get('severity', 'unknown'), 'state': entry['status']['state'],
+                         'namespace': labels.get('namespace', ''), 'resource': resource,
+                         'summary': entry.get('annotations', {}).get('summary', ''), 'startsAt': entry['startsAt']})
+        rank = {'critical': 0, 'warning': 1, 'info': 2}
+        rows.sort(key=lambda row: (row['state'] != 'active', rank.get(row['severity'], 3), row['name']))
+        return {'alerts': rows}
+
+    @app.get('/api/alerts')
+    def alerts():
+        try:
+            return _json(200, alert_cache.get_or_compute('alerts', 15, fetch_alerts))
+        except (OSError, ValueError, KeyError, TypeError):
+            return _error(502, 'Alertmanager unavailable. Check the service address and readiness.')
 
     @app.get('/api/datasources')
     def list_datasources():

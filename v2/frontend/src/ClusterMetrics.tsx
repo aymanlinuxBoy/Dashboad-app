@@ -27,6 +27,22 @@ type Metrics = {
 }
 type Workload = { id: string; name: string; projectName: string; phase: string; gpuRequested: Value; runningSeconds: Value; pendingSeconds: Value }
 type Pod = { workloadId: string | null; name: string; namespace: string }
+type RoutedAlert = {
+  id: string; name: string; severity: string; state: string; namespace: string; resource: string; summary: string; startsAt: string
+}
+function AlertmanagerAlerts() {
+  const query = useQuery({ queryKey: ['alertmanager'], queryFn: () => getJson<{ alerts: RoutedAlert[] }>('/api/alerts') })
+  return <section><h3>Alertmanager</h3>
+    {query.isPending && <p>Loading alerts…</p>}
+    {query.error && <p role="alert">{query.error.message}</p>}
+    {query.isSuccess && <details className="alert-group">
+      <summary>{query.data.alerts.filter(a => a.state === 'active').length} active · {query.data.alerts.length} reported</summary>
+      <Table title="Alertmanager alerts" headers={['Alert', 'Severity', 'State', 'Resource', 'Started', 'Summary']}
+        rows={query.data.alerts.map(a => ({ key: a.id, cells: [a.name, a.severity, a.state,
+          [a.namespace, a.resource].filter(Boolean).join('/') || '—', new Date(a.startsAt).toLocaleString(), a.summary || '—'] }))} />
+    </details>}
+  </section>
+}
 function useMetrics() {
   return useQuery({ queryKey: ['metrics'], queryFn: () => getJson<Metrics>('/api/metrics'), staleTime: 25_000 })
 }
@@ -250,6 +266,7 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
       {coverage.length > 0 && <div className="alert-coverage"><strong>Monitoring incomplete</strong>
         <ul>{coverage.map((message,i) => <li key={i}>{message}</li>)}</ul></div>}
     </section>
+    <AlertmanagerAlerts />
     <MetricsInfo query={metrics} />
     {workloads.isPending && <p>Loading workloads…</p>}
     {workloads.error && <p role="alert">{workloads.error.message}</p>}
