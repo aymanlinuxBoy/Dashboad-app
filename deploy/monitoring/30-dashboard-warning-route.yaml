@@ -1,0 +1,29 @@
+# Sends warning alerts from rules the dashboard created (origin=runai-dashboard) to the same Teams
+# workflow as the critical alerts. Only those rules are matched, so the stack's own warnings are not sent.
+# Uses the same webhook secret as teams-critical-alerts.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: dashboard-warning-alerts
+  namespace: monitoring
+spec:
+  receivers:
+    - name: teams-workflow-warnings
+      msteamsv2Configs:
+        - sendResolved: true
+          webhookURL:
+            name: teams-alertmanager-webhook
+            key: url
+  route:
+    groupBy: ["alertname", "instance"]
+    groupInterval: 5m
+    groupWait: 30s
+    repeatInterval: 4h
+    receiver: teams-workflow-warnings
+    matchers:
+      - name: severity
+        matchType: "="
+        value: warning
+      - name: origin
+        matchType: "="
+        value: runai-dashboard

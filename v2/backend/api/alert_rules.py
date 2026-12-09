@@ -17,6 +17,9 @@ MANAGED_LABEL = 'app.kubernetes.io/managed-by'
 MANAGED_VALUE = 'runai-dashboard'
 RELEASE_LABEL = {'release': 'kube-prometheus-stack'}
 MAX_RULES = 50
+# Set on every rule the dashboard creates, so Alertmanager can route warnings from these rules only.
+ORIGIN_LABEL = 'origin'
+ORIGIN_VALUE = 'runai-dashboard'
 SEVERITIES = ('critical', 'warning', 'info')
 ALERT_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,60}$')
 DURATION_RE = re.compile(r'^([0-9]{1,4})(s|m|h)$')
@@ -96,7 +99,7 @@ def build_object(fields):
                 'alert': fields['alert'],
                 'expr': fields['expr'],
                 'for': fields['for'],
-                'labels': {'severity': fields['severity']},
+                'labels': {'severity': fields['severity'], ORIGIN_LABEL: ORIGIN_VALUE},
                 'annotations': {'summary': fields['summary']},
             }],
         }]},

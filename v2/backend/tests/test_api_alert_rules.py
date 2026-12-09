@@ -89,7 +89,7 @@ class Objects(unittest.TestCase):
         self.assertEqual(obj['metadata']['namespace'], 'monitoring')
         rule = obj['spec']['groups'][0]['rules'][0]
         self.assertEqual(rule['alert'], 'DeploymentDown')
-        self.assertEqual(rule['labels'], {'severity': 'critical'})
+        self.assertEqual(rule['labels'], {'severity': 'critical', 'origin': 'runai-dashboard'})
 
 
 class Writer(unittest.TestCase):
