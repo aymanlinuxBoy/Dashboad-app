@@ -37,8 +37,10 @@ export default function DataSources() {
 
   return <section className="panel">
     <h2>Data sources</h2>
-    <p className="muted">Prometheus-compatible HTTP APIs, such as Prometheus or Thanos Query. The dashboard sends
-      read-only range queries to them. Use the base address only, for example <code>http://thanos-query:10902</code>.</p>
+    <p className="muted">Prometheus-compatible HTTP APIs inside the cluster, such as Prometheus or Thanos Query. The dashboard
+      sends read-only range queries to them. Only addresses ending in <code>.monitoring.svc</code> are accepted. Use the
+      base address only, for example <code>http://kube-prometheus-stack-prometheus.monitoring.svc:9090</code>.
+      A source must answer its readiness check before it is saved.</p>
 
     {list.isPending && <p role="status">Loading data sources…</p>}
     {list.isError && <p className="error" role="alert">{list.error.message}</p>}
@@ -57,7 +59,7 @@ export default function DataSources() {
     <form onSubmit={submit} className="controls" style={{ marginTop: '1rem' }}>
       <label>Name <input value={name} maxLength={40} required placeholder="e.g. Thanos (vision lab)"
         onChange={e => setName(e.target.value)} /></label>
-      <label>Base URL <input value={url} required placeholder="http://thanos-query:10902" size={32}
+      <label>Base URL <input value={url} required placeholder="http://kube-prometheus-stack-prometheus.monitoring.svc:9090" size={48}
         onChange={e => setUrl(e.target.value)} /></label>
       <button type="submit" className="primary-action" disabled={add.isPending || !name.trim() || !url.trim()}>
         {add.isPending ? 'Adding…' : 'Add data source'}

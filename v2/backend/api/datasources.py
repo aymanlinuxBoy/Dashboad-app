@@ -5,10 +5,15 @@ user registers with a name and a base URL. Only query_range is forwarded. Redire
 a registered URL cannot bounce the backend to another address. Responses are cached briefly, and
 the number of series, points and the time range are capped, so one panel cannot overload the source.
 
+Only in-cluster addresses are accepted: the host must end with one of ALLOWED_SUFFIXES (by default the
+monitoring namespace). Without this, a registered URL could point the backend at any internal service
+or at a cloud metadata address. Each new source must answer its readiness endpoint before it is saved.
+
 Stage 1 has no login, so anyone who can reach the dashboard can add a source and run PromQL.
 """
 import json
 import math
+import os
 import re
 import secrets
 import threading
@@ -30,6 +35,10 @@ MAX_SERIES = 20
 TIMEOUT = 10.0
 RESULT_TTL = 25.0
 SOURCE_LIMIT = 20
+# Host suffixes a data source may use. Set DATASOURCE_HOSTS (comma-separated) to change them.
+DEFAULT_SUFFIXES = '.monitoring.svc,.monitoring.svc.cluster.local'
+ALLOWED_SUFFIXES = tuple(s.strip().lower() for s in os.environ.get('DATASOURCE_HOSTS', DEFAULT_SUFFIXES).split(',')
+                         if s.strip())
 
 ID_PATTERN = re.compile(r'^ds-[0-9a-f]{8}$')
 
@@ -57,7 +66,31 @@ def validate_url(raw):
         raise DataSourceError('Do not put a username or password in the URL.')
     if parts.query or parts.fragment:
         raise DataSourceError('The URL must not include a query string or fragment.')
+    try:
+        parts.port  # raises ValueError for a malformed port
+    except ValueError:
+        raise DataSourceError('The port in the URL is not valid.')
+    host = parts.hostname.lower()
+    # A suffix match needs the leading dot, so 'evil-monitoring.svc' does not match '.monitoring.svc'.
+    if not any(host.endswith(suffix) for suffix in ALLOWED_SUFFIXES):
+        raise DataSourceError('Only in-cluster addresses can be added, ending in %s. Example: '
+                              'http://kube-prometheus-stack-prometheus.monitoring.svc:9090'
+                              % ', '.join(ALLOWED_SUFFIXES))
     return url
+
+
+def probe_ready(url):
+    """Calls the source's readiness endpoint (Prometheus and Thanos both serve /-/ready)."""
+    request = urllib.request.Request(url + '/-/ready', headers={'Accept': 'text/plain'})
+    try:
+        with _OPENER.open(request, timeout=TIMEOUT) as response:
+            response.read(200)
+    except DataSourceError:
+        raise
+    except urllib.error.HTTPError as error:
+        raise DataSourceError('The data source answered HTTP %d on its readiness check.' % error.code)
+    except (urllib.error.URLError, OSError, ValueError):
+        raise DataSourceError('The data source did not answer. Check the URL and that it is reachable.')
 
 
 def validate_name(raw):
@@ -70,9 +103,10 @@ def validate_name(raw):
 class DataSourceStore:
     """Registered sources. Kept in a JSON file when a path is given, otherwise in memory."""
 
-    def __init__(self, path=None):
+    def __init__(self, path=None, probe=None):
         self._path = Path(path) if path else None
         self._lock = threading.Lock()
+        self._probe = probe or probe_ready
         self._items = self._load()
 
     def _load(self):
@@ -111,14 +145,21 @@ class DataSourceStore:
                     return dict(item)
         return None
 
+    def _check_room(self, url):
+        if len(self._items) >= SOURCE_LIMIT:
+            raise DataSourceError('At most %d data sources can be registered.' % SOURCE_LIMIT)
+        if any(item['url'] == url for item in self._items):
+            raise DataSourceError('That URL is already registered.')
+
     def add(self, name, url):
         name = validate_name(name)
         url = validate_url(url)
         with self._lock:
-            if len(self._items) >= SOURCE_LIMIT:
-                raise DataSourceError('At most %d data sources can be registered.' % SOURCE_LIMIT)
-            if any(item['url'] == url for item in self._items):
-                raise DataSourceError('That URL is already registered.')
+            self._check_room(url)
+        # The network call runs outside the lock, so a slow source does not block other requests.
+        self._probe(url)
+        with self._lock:
+            self._check_room(url)
             item = {'id': 'ds-' + secrets.token_hex(4), 'name': name, 'url': url}
             self._items.append(item)
             self._save()
