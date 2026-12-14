@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.request import urlopen
 from urllib.error import HTTPError, URLError
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Response, WebSocket
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -25,6 +25,7 @@ from api.network import build_network
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
 from api.legacy import REPO_ROOT, app_v2
 from api.terminal import MAX_COMMAND, run as run_command
+from api import pod_shell
 
 # Until the React build replaces it, the root serves the existing page from the repository root.
 LEGACY_PAGE = REPO_ROOT / 'index.html'
@@ -251,6 +252,29 @@ def create_app(state):
             return _error(502, str(e))
         except Exception:
             return _error(502, 'Command failed. Check kubectl access for this cluster.')
+
+    @app.websocket('/ws/pod-shell')
+    async def pod_shell_socket(websocket: WebSocket, cluster: str = '', namespace: str = '',
+                               pod: str = '', container: str = ''):
+        # The HTTP Host check does not run for WebSockets, so the checks are repeated here.
+        # Browsers send Origin on WebSocket requests, and CORS does not apply to them.
+        host = websocket.headers.get('host')
+        origin = websocket.headers.get('origin') or ''
+        allowed_origins = {'http://' + h for h in state.allowed_hosts} | {'https://' + h for h in state.allowed_hosts}
+        if host not in state.allowed_hosts or origin not in allowed_origins:
+            await websocket.close(code=1008, reason='Forbidden origin.')
+            return
+        view = _view(state, cluster)
+        if view is None:
+            await websocket.close(code=1008, reason='Unknown cluster.')
+            return
+        if not (K8S_NAME.fullmatch(namespace) and K8S_NAME.fullmatch(pod)) or (container and not K8S_NAME.fullmatch(container)):
+            await websocket.close(code=1008, reason='Namespace, pod and container must be valid Kubernetes names.')
+            return
+        kube = state.kube_views[view]
+        argv = pod_shell.exec_argv(kube.kubectl, kube.context, namespace, pod, container)
+        label = 'cluster=%s namespace=%s pod=%s container=%s' % (view, namespace, pod, container or '-')
+        await pod_shell.serve(websocket, argv, label)
 
     @app.get('/api/logs')
     def logs(namespace: str = '', q: str = '', exact: str = '', limit: str = '',
