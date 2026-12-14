@@ -1,0 +1,176 @@
+"""Tests for dashboard sign-in. No cluster needed.
+Run from the repository root:  python3 -m unittest discover -s tests -v
+"""
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from fastapi.testclient import TestClient  # noqa: E402
+from starlette.websockets import WebSocketDisconnect  # noqa: E402
+
+from api import auth as auth_module  # noqa: E402
+from api.app import create_app  # noqa: E402
+from api.auth import Auth, Locked  # noqa: E402
+from api.state import State  # noqa: E402
+
+HOST = '127.0.0.1:8088'
+ORIGIN = 'http://127.0.0.1:8088'
+USER = 'admin'
+PASSWORD = 'a-long-test-password'
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+class AuthUnit(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.auth = Auth(USER, PASSWORD, clock=self.clock)
+
+    def test_correct_credentials_give_a_session(self):
+        token = self.auth.login(USER, PASSWORD)
+        self.assertTrue(token)
+        self.assertTrue(self.auth.valid(token))
+
+    def test_wrong_password_or_user_gives_nothing(self):
+        self.assertIsNone(self.auth.login(USER, 'wrong-password-here'))
+        self.assertIsNone(self.auth.login('someone', PASSWORD))
+
+    def test_unknown_or_empty_token_is_invalid(self):
+        self.assertFalse(self.auth.valid('nope'))
+        self.assertFalse(self.auth.valid(None))
+        self.assertFalse(self.auth.valid(''))
+
+    def test_logout_ends_the_session(self):
+        token = self.auth.login(USER, PASSWORD)
+        self.auth.logout(token)
+        self.assertFalse(self.auth.valid(token))
+
+    def test_idle_session_expires(self):
+        token = self.auth.login(USER, PASSWORD)
+        self.clock.now += auth_module.IDLE_SECONDS + 1
+        self.assertFalse(self.auth.valid(token))
+
+    def test_activity_keeps_a_session_alive_until_the_total_limit(self):
+        token = self.auth.login(USER, PASSWORD)
+        for _ in range(11):
+            self.clock.now += auth_module.IDLE_SECONDS - 60
+            self.assertTrue(self.auth.valid(token))
+        self.clock.now += auth_module.MAX_SECONDS
+        self.assertFalse(self.auth.valid(token))
+
+    def test_repeated_failures_lock_sign_in_then_release(self):
+        for _ in range(auth_module.MAX_FAILURES):
+            self.assertIsNone(self.auth.login(USER, 'wrong-password-here'))
+        with self.assertRaises(Locked):
+            self.auth.login(USER, PASSWORD)  # even the right password is refused while locked
+        self.clock.now += auth_module.LOCK_SECONDS + 1
+        self.assertTrue(self.auth.login(USER, PASSWORD))
+
+    def test_short_password_is_refused(self):
+        with self.assertRaises(ValueError):
+            Auth(USER, 'short')
+
+    def test_bad_user_name_is_refused(self):
+        with self.assertRaises(ValueError):
+            Auth('', PASSWORD)
+
+
+def make_client(enabled=True):
+    kube = SimpleNamespace(kubectl='/bin/echo', context='downstream')
+    state = State(api=None, projects=None, kube=kube, kube_views={'downstream': kube, 'upstream': kube},
+                  dash_config=None, loki_cluster={'downstream': 'downstream', 'upstream': 'local'},
+                  loki=None, insights=None, allowed_hosts={HOST},
+                  auth=Auth(USER, PASSWORD) if enabled else None)
+    return TestClient(create_app(state))
+
+
+def sign_in(client):
+    return client.post('/api/login', json={'username': USER, 'password': PASSWORD}, headers={'host': HOST})
+
+
+class Routes(unittest.TestCase):
+    def setUp(self):
+        self.client = make_client()
+
+    def get(self, path):
+        return self.client.get(path, headers={'host': HOST})
+
+    def test_api_routes_need_a_session(self):
+        for path in ('/api/datasources', '/api/kubernetes', '/api/metrics', '/api/collector', '/api/alerts'):
+            with self.subTest(path=path):
+                response = self.get(path)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.json(), {'error': 'Sign in required.'})
+
+    def test_post_routes_need_a_session(self):
+        response = self.client.post('/api/terminal', json={'cluster': 'downstream', 'command': 'get pods'},
+                                    headers={'host': HOST})
+        self.assertEqual(response.status_code, 401)
+
+    def test_session_check_is_public_and_reports_signed_out(self):
+        body = self.get('/api/session').json()
+        self.assertEqual(body, {'enabled': True, 'authenticated': False, 'user': None})
+
+    def test_wrong_password_is_401_and_sets_no_cookie(self):
+        response = self.client.post('/api/login', json={'username': USER, 'password': 'wrong-password-here'},
+                                    headers={'host': HOST})
+        self.assertEqual(response.status_code, 401)
+        self.assertNotIn('set-cookie', response.headers)
+
+    def test_sign_in_sets_a_strict_http_only_cookie_and_unlocks_the_api(self):
+        response = sign_in(self.client)
+        self.assertEqual(response.status_code, 200)
+        cookie = response.headers['set-cookie'].lower()
+        self.assertIn('httponly', cookie)
+        self.assertIn('samesite=strict', cookie)
+        self.assertEqual(self.get('/api/datasources').status_code, 200)
+        self.assertEqual(self.get('/api/session').json(), {'enabled': True, 'authenticated': True, 'user': USER})
+
+    def test_sign_out_locks_the_api_again(self):
+        sign_in(self.client)
+        self.assertEqual(self.client.post('/api/logout', headers={'host': HOST}).status_code, 200)
+        self.assertEqual(self.get('/api/datasources').status_code, 401)
+
+    def test_a_forged_cookie_does_not_work(self):
+        self.client.cookies.set(auth_module.COOKIE, 'forged-token')
+        self.assertEqual(self.get('/api/datasources').status_code, 401)
+
+    def test_repeated_failures_return_429(self):
+        statuses = [self.client.post('/api/login', json={'username': USER, 'password': 'wrong-password-here'},
+                                     headers={'host': HOST}).status_code for _ in range(auth_module.MAX_FAILURES + 1)]
+        self.assertEqual(statuses[:auth_module.MAX_FAILURES], [401] * auth_module.MAX_FAILURES)
+        self.assertEqual(statuses[-1], 429)
+
+    def test_wrong_host_is_still_forbidden_before_any_auth(self):
+        self.assertEqual(self.client.get('/api/session', headers={'host': 'evil.example'}).status_code, 403)
+
+    def test_pod_shell_socket_needs_a_session(self):
+        url = '/ws/pod-shell?cluster=downstream&namespace=runai&pod=my-pod'
+        with self.assertRaises(WebSocketDisconnect):
+            with self.client.websocket_connect(url, headers={'origin': ORIGIN, 'host': HOST}):
+                pass
+
+
+class AuthDisabled(unittest.TestCase):
+    """State without sign-in (the existing tests build it this way) keeps working unchanged."""
+
+    def test_api_is_open_and_session_says_so(self):
+        client = make_client(enabled=False)
+        self.assertEqual(client.get('/api/datasources', headers={'host': HOST}).status_code, 200)
+        body = client.get('/api/session', headers={'host': HOST}).json()
+        self.assertEqual(body, {'enabled': False, 'authenticated': True, 'user': None})
+        self.assertEqual(client.post('/api/login', json={'username': USER, 'password': PASSWORD},
+                                     headers={'host': HOST}).status_code, 400)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { getJson, postJson, SIGNED_OUT_EVENT } from './api'
+import Login from './Login'
 import Logs from './Logs'
 import CustomTabEditor from './CustomTabEditor'
 import { PANELS, isPanelId, type PanelId } from './panels'
@@ -8,11 +10,11 @@ import { loadCustomTabs, newTabId, saveCustomTabs, type CustomTab } from './cust
 
 // Built-in tabs come first, in this order. Tabs the user made follow them.
 const BUILTIN: PanelId[] = ['overview', 'nodes', 'gpu', 'kubernetes', 'storage', 'network', 'alert-rules', 'availability', 'logs', 'status',
-  'promql', 'datasources', 'terminal']
+  'promql', 'datasources', 'terminal', 'pod-shell']
 
 type Pod = { namespace: string; pod: string } | null
 
-export default function App() {
+function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => void }) {
   const [customTabs, setCustomTabs] = useState<CustomTab[]>(() => loadCustomTabs())
   const [tab, setTab] = useState<string>('overview')
   const [editing, setEditing] = useState<string | null>(null) // 'new', or the id of the tab being edited
@@ -81,6 +83,7 @@ export default function App() {
               button.click()
             }}>{label}</button>)}
         </nav>
+        <button type="button" onClick={onSignOut}>Sign out{user ? ` (${user})` : ''}</button>
       </header>
 
       <div className="customize-bar">
@@ -119,4 +122,40 @@ export default function App() {
       )}
     </main>
   )
+}
+
+type SessionInfo = { enabled: boolean; authenticated: boolean; user: string | null }
+
+// Checks the session first. Until the backend says the user is signed in, no dashboard panel
+// mounts, so no data requests are made.
+export default function App() {
+  const [state, setState] = useState<'checking' | 'out' | 'in'>('checking')
+  const [user, setUser] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    getJson<SessionInfo>('/api/session')
+      .then(info => {
+        if (!alive) return
+        setUser(info.user)
+        setState(info.authenticated ? 'in' : 'out')
+      })
+      .catch(() => { if (alive) setState('out') })
+    const signedOut = () => setState('out')
+    window.addEventListener(SIGNED_OUT_EVENT, signedOut)
+    return () => {
+      alive = false
+      window.removeEventListener(SIGNED_OUT_EVENT, signedOut)
+    }
+  }, [])
+
+  async function signOut() {
+    await postJson('/api/logout', {}).catch(() => undefined)
+    setUser(null)
+    setState('out')
+  }
+
+  if (state === 'checking') return <main className="shell"><p>Loading…</p></main>
+  if (state === 'out') return <Login onSignedIn={name => { setUser(name); setState('in') }} />
+  return <Dashboard user={user} onSignOut={() => void signOut()} />
 }

@@ -3,6 +3,13 @@
 
 export type Cluster = 'downstream' | 'upstream'
 
+// Any 401 from the backend means the session ended. App listens for this and shows the sign-in form.
+export const SIGNED_OUT_EVENT = 'dashboard:signed-out'
+
+function announceIfSignedOut(response: Response) {
+  if (response.status === 401) window.dispatchEvent(new Event(SIGNED_OUT_EVENT))
+}
+
 export class ApiError extends Error {
   readonly status: number
 
@@ -15,6 +22,7 @@ export class ApiError extends Error {
 export async function getJson<T>(path: string, params: Record<string, string> = {}): Promise<T> {
   const query = new URLSearchParams(params).toString()
   const response = await fetch(query ? `${path}?${query}` : path)
+  announceIfSignedOut(response)
   const body = await response.json().catch(() => null)
   if (!response.ok) {
     const message = body && typeof body.error === 'string' ? body.error : `Request failed (${response.status})`
@@ -29,6 +37,7 @@ export async function postJson<T>(path: string, payload: unknown): Promise<T> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
   })
+  announceIfSignedOut(response)
   const body = await response.json().catch(() => null)
   if (!response.ok) {
     const message = body && typeof body.error === 'string' ? body.error : `Request failed (${response.status})`

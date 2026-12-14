@@ -10,6 +10,7 @@ import os
 import uvicorn
 
 from api.app import create_app
+from api.auth import Auth, MIN_PASSWORD
 from api.legacy import app_v2
 from api.state import build_state
 
@@ -58,6 +59,15 @@ def main():
     if not secret:
         raise SystemExit('A client secret is required.')
 
+    # Sign-in is always on. The password lives only in this process; a restart signs everyone out.
+    dashboard_user = os.environ.get('DASHBOARD_USER', 'admin')
+    dashboard_password = os.environ.get('DASHBOARD_PASSWORD') or getpass.getpass(
+        'Dashboard sign-in password for user "%s" (hidden, at least %d characters): ' % (dashboard_user, MIN_PASSWORD))
+    try:
+        auth = Auth(dashboard_user, dashboard_password)
+    except ValueError as e:
+        raise SystemExit(str(e))
+
     allowed = {'127.0.0.1:%d' % args.port, 'localhost:%d' % args.port, *(args.allowed_hosts or [])}
     state = build_state(
         client=client, secret=secret, runai_base_url=args.runai_base_url,
@@ -67,7 +77,7 @@ def main():
         control_context=args.control_context, control_loki_cluster=args.control_loki_cluster,
         workload_config=args.workload_config, allowed_hosts=allowed, log_ttl=args.log_ttl,
         collector_enabled=not args.no_collector, collector_idle=args.collector_idle,
-        log_prewarm=args.log_prewarm, datasource_path=args.datasources_file,
+        log_prewarm=args.log_prewarm, datasource_path=args.datasources_file, auth=auth,
     )
     if state.collector is not None:
         state.collector.start()

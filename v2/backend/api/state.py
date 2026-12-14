@@ -26,6 +26,7 @@ class State:
     collector: Optional[object] = None  # background collector; None when disabled
     datasources: DataSourceStore = field(default_factory=DataSourceStore)  # in memory unless a path is given
     promql: Optional[PromQL] = None     # set in __post_init__ from datasources
+    auth: Optional[object] = None       # api.auth.Auth. None means no sign-in (tests only; __main__ always sets it)
 
     def __post_init__(self):
         if self.promql is None:
@@ -35,7 +36,7 @@ class State:
 def build_state(*, client, secret, runai_base_url, projects, kube_context, kubectl,
                 loki_context, loki_cluster, control_context, control_loki_cluster,
                 workload_config, allowed_hosts, log_ttl=20.0,
-                collector_enabled=True, collector_idle=900.0, log_prewarm=0.0, datasource_path=None):
+                collector_enabled=True, collector_idle=900.0, log_prewarm=0.0, datasource_path=None, auth=None):
     api = app_v2.Runai(client, secret, runai_base_url)
     kube = app_v2.Kube(kubectl, kube_context)
     loki = app_v2.Loki(kubectl, loki_context, loki_cluster,
@@ -52,6 +53,7 @@ def build_state(*, client, secret, runai_base_url, projects, kube_context, kubec
         allowed_hosts=set(allowed_hosts),
         log_ttl=log_ttl,
         datasources=DataSourceStore(datasource_path),
+        auth=auth,
     )
     if collector_enabled:
         state.collector = Collector(build_jobs(state, log_prewarm), idle_seconds=collector_idle)
