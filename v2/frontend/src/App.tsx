@@ -8,7 +8,7 @@ import { loadCustomTabs, newTabId, saveCustomTabs, type CustomTab } from './cust
 
 // Built-in tabs come first, in this order. Tabs the user made follow them.
 const BUILTIN: PanelId[] = ['overview', 'nodes', 'gpu', 'kubernetes', 'storage', 'network', 'alert-rules', 'availability', 'logs', 'status',
-  'promql', 'datasources']
+  'promql', 'datasources', 'terminal']
 
 type Pod = { namespace: string; pod: string } | null
 

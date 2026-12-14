@@ -23,6 +23,20 @@ export async function getJson<T>(path: string, params: Record<string, string> = 
   return body as T
 }
 
+export async function postJson<T>(path: string, payload: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  const body = await response.json().catch(() => null)
+  if (!response.ok) {
+    const message = body && typeof body.error === 'string' ? body.error : `Request failed (${response.status})`
+    throw new ApiError(message, response.status)
+  }
+  return body as T
+}
+
 // Shape of GET /api/namespaces, copied from the backend response (checked against a live call).
 export type NamespaceResponse = {
   namespaces: string[]
