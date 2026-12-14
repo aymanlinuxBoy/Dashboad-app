@@ -12,7 +12,7 @@ from pathlib import Path
 from urllib.request import urlopen
 from urllib.error import HTTPError, URLError
 
-from fastapi import FastAPI, Response, WebSocket
+from fastapi import FastAPI, Request, Response, WebSocket
 from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -25,6 +25,7 @@ from api.network import build_network
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
 from api.legacy import REPO_ROOT, app_v2
 from api.terminal import MAX_COMMAND, run as run_command
+from api import auth as auth_module
 from api import pod_shell
 
 # Until the React build replaces it, the root serves the existing page from the repository root.
@@ -68,6 +69,14 @@ class NodeAlertIn(BaseModel):
 
 class PhraseIn(BaseModel):
     text: str = Field(max_length=400)
+
+
+PUBLIC_API = {'/api/login', '/api/session'}
+
+
+class LoginIn(BaseModel):
+    username: str = Field(default='', max_length=64)
+    password: str = Field(default='', max_length=256)
 
 
 class CommandIn(BaseModel):
@@ -143,8 +152,13 @@ def create_app(state):
         # Reject other hostnames, including DNS rebinding to loopback.
         if request.headers.get('host') not in state.allowed_hosts:
             return PlainTextResponse('Forbidden', status_code=403, headers=SECURITY_HEADERS)
-        # Page requests keep the background collector active. Checking its status does not.
         path = request.url.path
+        # Every API route needs a session except sign-in and the session check. The page itself and its
+        # scripts are public: they hold no data, and the page shows the sign-in form.
+        if (state.auth is not None and path.startswith('/api/') and path not in PUBLIC_API
+                and not state.auth.valid(request.cookies.get(auth_module.COOKIE))):
+            return JSONResponse({'error': 'Sign in required.'}, status_code=401, headers=SECURITY_HEADERS)
+        # Page requests keep the background collector active. Checking its status does not.
         if state.collector is not None and path.startswith('/api/') and path != '/api/collector':
             state.collector.note_request()
         response = await call_next(request)
@@ -253,6 +267,36 @@ def create_app(state):
         except Exception:
             return _error(502, 'Command failed. Check kubectl access for this cluster.')
 
+    @app.post('/api/login')
+    def login(body: LoginIn):
+        if state.auth is None:
+            return _error(400, 'Sign-in is not enabled.')
+        try:
+            token = state.auth.login(body.username, body.password)
+        except auth_module.Locked:
+            return _error(429, 'Too many failed sign-in attempts. Wait a minute and try again.')
+        if token is None:
+            return _error(401, 'Wrong user name or password.')
+        response = JSONResponse({'ok': True, 'user': state.auth.username}, headers=SECURITY_HEADERS)
+        # HttpOnly keeps scripts from reading it; SameSite=Strict keeps other sites from sending it.
+        response.set_cookie(auth_module.COOKIE, token, httponly=True, samesite='strict', path='/')
+        return response
+
+    @app.get('/api/session')
+    def session(request: Request):
+        enabled = state.auth is not None
+        signed_in = enabled and state.auth.valid(request.cookies.get(auth_module.COOKIE))
+        return _json(200, {'enabled': enabled, 'authenticated': bool(signed_in or not enabled),
+                           'user': state.auth.username if signed_in else None})
+
+    @app.post('/api/logout')
+    def logout(request: Request):
+        if state.auth is not None:
+            state.auth.logout(request.cookies.get(auth_module.COOKIE))
+        response = JSONResponse({'ok': True}, headers=SECURITY_HEADERS)
+        response.delete_cookie(auth_module.COOKIE, path='/')
+        return response
+
     @app.websocket('/ws/pod-shell')
     async def pod_shell_socket(websocket: WebSocket, cluster: str = '', namespace: str = '',
                                pod: str = '', container: str = ''):
@@ -263,6 +307,9 @@ def create_app(state):
         allowed_origins = {'http://' + h for h in state.allowed_hosts} | {'https://' + h for h in state.allowed_hosts}
         if host not in state.allowed_hosts or origin not in allowed_origins:
             await websocket.close(code=1008, reason='Forbidden origin.')
+            return
+        if state.auth is not None and not state.auth.valid(websocket.cookies.get(auth_module.COOKIE)):
+            await websocket.close(code=1008, reason='Sign in required.')
             return
         view = _view(state, cluster)
         if view is None:
