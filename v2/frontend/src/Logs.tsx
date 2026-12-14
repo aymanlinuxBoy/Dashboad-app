@@ -67,6 +67,16 @@ export default function Logs({ initialPod }: { initialPod?: Pick<PodCount, 'name
     queryFn: () => getJson<LogResult>('/api/logs', { ...params, minutes, limit: selected || ns === '__all__' ? '300' : '1000',
       ...(selected ? { pod: selected.pod } : {}) }) })
   const data = logs.data
+  // Per-namespace totals from the pods list. Loki returns only the newest lines for the query,
+  // so these are recent-activity counts for the sampled lines, not full volume.
+  const namespaceTotals = data && !selected && ns === '__all__'
+    ? Object.values(data.pods.reduce<Record<string, { namespace: string; pods: number; lines: number; errors: number }>>((acc, p) => {
+        const t = acc[p.namespace] ?? { namespace: p.namespace, pods: 0, lines: 0, errors: 0 }
+        t.pods += 1; t.lines += p.lines; t.errors += p.errors
+        acc[p.namespace] = t
+        return acc
+      }, {})).sort((a, b) => b.errors - a.errors || b.lines - a.lines)
+    : []
   return <section className="panel"><h2>Logs</h2>
     <form className="controls" onSubmit={e => { e.preventDefault(); if (draft.trim() === q) void logs.refetch(); else setQ(draft.trim()) }}>
       <label>Cluster <select value={cluster} onChange={e => { setSelected(null); setNamespace('__all__'); setCluster(e.target.value as Cluster) }}>
@@ -89,6 +99,12 @@ export default function Logs({ initialPod }: { initialPod?: Pick<PodCount, 'name
     {logs.isError && <p role="alert">{logs.error.message}</p>}
     {data && <>
       <p>Last {data.windowMinutes} minutes · Refreshed {new Date(data.updatedAt).toLocaleString()}</p>
+      {namespaceTotals.length > 0 && <div className="table-wrap"><table aria-label="Namespaces with matching lines">
+        <caption>Namespaces in {cluster}, from the newest log lines returned. Counts show recent activity, not totals. Select a namespace to view its lines.</caption>
+        <thead><tr><th>Namespace</th><th>Pods</th><th>Sampled lines</th><th>Errors</th></tr></thead>
+        <tbody>{namespaceTotals.map(n => <tr key={n.namespace}><td><button onClick={() => { setSelected(null); setNamespace(n.namespace) }}>{n.namespace}</button></td>
+          <td>{n.pods}</td><td>{n.lines}</td><td>{n.errors}</td></tr>)}</tbody>
+      </table></div>}
       {!selected && data.pods.length > 0 && <div className="table-wrap"><table aria-label="Pods with matching lines">
         <thead><tr><th>Namespace</th><th>Pod</th><th>Sampled lines</th><th>Errors</th></tr></thead>
         <tbody>{data.pods.map(p => <tr key={p.namespace+'/'+p.pod}><td>{p.namespace}</td>

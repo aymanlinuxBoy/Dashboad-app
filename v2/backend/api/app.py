@@ -24,6 +24,7 @@ from api.disk_health import build_disk_health
 from api.network import build_network
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
 from api.legacy import REPO_ROOT, app_v2
+from api.terminal import MAX_COMMAND, run as run_command
 
 # Until the React build replaces it, the root serves the existing page from the repository root.
 LEGACY_PAGE = REPO_ROOT / 'index.html'
@@ -66,6 +67,11 @@ class NodeAlertIn(BaseModel):
 
 class PhraseIn(BaseModel):
     text: str = Field(max_length=400)
+
+
+class CommandIn(BaseModel):
+    cluster: str = Field(default='downstream', max_length=16)
+    command: str = Field(default='', max_length=MAX_COMMAND * 4)  # parse_command checks the real length
 
 
 class QueryIn(BaseModel):
@@ -229,6 +235,22 @@ def create_app(state):
             return _error(502, str(e))
         except Exception:
             return _error(502, 'Pod details unavailable. Check kubectl access and that the pod exists.')
+
+    @app.post('/api/terminal')
+    def terminal(body: CommandIn):
+        # Read-only: the command is checked against an allow-list before kubectl runs (api/terminal.py).
+        view = _view(state, body.cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        kube = state.kube_views[view]
+        try:
+            return _json(200, run_command(kube.kubectl, kube.context, body.command))
+        except ValueError as e:
+            return _error(400, str(e))
+        except RuntimeError as e:
+            return _error(502, str(e))
+        except Exception:
+            return _error(502, 'Command failed. Check kubectl access for this cluster.')
 
     @app.get('/api/logs')
     def logs(namespace: str = '', q: str = '', exact: str = '', limit: str = '',
