@@ -81,6 +81,8 @@ h3 {
 .shell > header {
   align-items: stretch;
   flex-direction: column;
+  flex-wrap: nowrap; /* the global header rule wraps, which let the tab row grow wider than the banner */
+  min-width: 0;
   gap: 16px;
   background: linear-gradient(120deg, var(--brand-a) 0%, var(--brand-b) 55%, var(--brand-c) 100%);
   border-radius: 16px;
@@ -88,7 +90,17 @@ h3 {
   color: white;
   box-shadow: 0 6px 20px rgb(20 35 68 / 14%);
 }
-.tabs { display: flex; gap: 5px; overflow-x: auto; padding: 4px; scrollbar-width: thin; }
+.header-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.header-top button {
+  background: rgb(255 255 255 / 14%);
+  color: #ffffff;
+  border-color: rgb(255 255 255 / 35%);
+  font-weight: 600;
+}
+.header-top button:hover:not(:disabled) { background: rgb(255 255 255 / 26%); border-color: #ffffff; }
+.header-top button:focus-visible { outline-color: #ffc961; }
+/* Tabs wrap onto more rows instead of scrolling sideways, so every tab is visible. */
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px; min-width: 0; }
 .tabs .tab { flex: none; white-space: nowrap; }
 .tabs .tab {
   background: transparent;

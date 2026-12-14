@@ -68,7 +68,10 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
   return (
     <main className="shell">
       <header>
-        <h1>Run:ai dashboard</h1>
+        <div className="header-top">
+          <h1>Run:ai dashboard</h1>
+          <button type="button" onClick={onSignOut}>Sign out{user ? ` (${user})` : ''}</button>
+        </div>
         <nav className="tabs" role="tablist" aria-label="Sections">
           {tabs.map(({ id, label }, index) => <button key={id} id={'tab-' + id} role="tab"
             aria-selected={tab === id} aria-controls="section-content" tabIndex={tab === id ? 0 : -1}
@@ -87,7 +90,6 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
               button.click()
             }}>{label}</button>)}
         </nav>
-        <button type="button" onClick={onSignOut}>Sign out{user ? ` (${user})` : ''}</button>
       </header>
 
       <div className="customize-bar">
