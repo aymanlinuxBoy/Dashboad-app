@@ -39,6 +39,12 @@ spec:
           envFrom:
             - secretRef:
                 name: runai-dashboard-credentials
+            # Sign-in for the dashboard (DASHBOARD_PASSWORD, at least 12 characters; DASHBOARD_USER is
+            # optional and defaults to "admin"). Not optional: without it the pod stops at startup.
+            #   kubectl -n runai-dashboard create secret generic dashboard-v2-login \
+            #     --from-literal=DASHBOARD_PASSWORD='<choose a long password>'
+            - secretRef:
+                name: dashboard-v2-login
           volumeMounts:
             - name: upstream-kubeconfig
               mountPath: /secrets/upstream

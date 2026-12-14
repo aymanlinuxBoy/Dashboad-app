@@ -10,7 +10,7 @@ import Availability from './Availability'
 import SystemStatus from './SystemStatus'
 import PromQL from './PromQL'
 import DataSources from './DataSources'
-import Terminal from './Terminal'
+import KubectlTerminal from './KubectlTerminal'
 import PodShell from './PodShell'
 
 export type PanelId = 'overview' | 'nodes' | 'gpu' | 'kubernetes' | 'storage' | 'availability' | 'logs' | 'status'
@@ -33,7 +33,7 @@ export const PANELS: Record<PanelId, { label: string; render: (openPod: OpenPod)
   status: { label: 'System status', render: () => <SystemStatus /> },
   promql: { label: 'PromQL query', render: () => <PromQL /> },
   datasources: { label: 'Data sources', render: () => <DataSources /> },
-  terminal: { label: 'Command runner', render: () => <Terminal /> },
+  terminal: { label: 'Terminal', render: () => <KubectlTerminal /> },
   'pod-shell': { label: 'Pod shell (POC)', render: () => <PodShell /> },
   'availability-downstream': { label: 'Node availability (downstream only)',
     render: () => <Availability clusters={['downstream']} /> },
