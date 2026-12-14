@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getJson, postJson, SIGNED_OUT_EVENT } from './api'
 import Login from './Login'
+import { closeTerminalSession } from './terminalSession'
 import Logs from './Logs'
 import CustomTabEditor from './CustomTabEditor'
 import { PANELS, isPanelId, type PanelId } from './panels'
@@ -21,6 +22,9 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
   const [pod, setPod] = useState<Pod>(null)
   const savedQueries = useSavedQueries()
   const queries = savedQueries.data ?? []
+
+  // The Terminal session outlives tab switches. It ends when the dashboard goes away (sign-out).
+  useEffect(() => () => closeTerminalSession(), [])
 
   const tabs = [
     ...BUILTIN.map(id => ({ id: id as string, label: PANELS[id].label })),
