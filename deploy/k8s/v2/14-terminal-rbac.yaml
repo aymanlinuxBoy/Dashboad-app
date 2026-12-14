@@ -1,0 +1,63 @@
+# Permissions for the Terminal tab (v2/backend/api/kubectl_session.py), granted PER NAMESPACE.
+#
+# The dashboard's ServiceAccount already reads pods, events, nodes, workloads and metrics
+# cluster-wide (02-clusterrole.yaml). The terminal also needs: watch (get -w, events -w), services,
+# jobs and cronjobs, pod logs, and exec. Those are granted here, in the namespaces you choose, and
+# nowhere else. Without this, the terminal reports "forbidden" for those commands.
+#
+# This file is a template: NAMESPACE is a placeholder. Apply it once for each namespace, on each
+# cluster the terminal should reach. The same file works on both clusters, because the upstream
+# ServiceAccount has the same name and namespace (see clusterrole-upstream.yaml).
+#
+#   for ns in runai monitoring; do
+#     sed "s/NAMESPACE/$ns/g" deploy/k8s/v2/14-terminal-rbac.yaml | kubectl --context downstream apply -f -
+#   done
+#   # upstream cluster (the token in the upstream kubeconfig Secret belongs to this ServiceAccount):
+#   sed "s/NAMESPACE/logging/g" deploy/k8s/v2/14-terminal-rbac.yaml | kubectl --context upstream apply -f -
+#
+# Check afterwards (expects "yes"):
+#   kubectl --context downstream auth can-i create pods --subresource=exec -n runai \
+#     --as=system:serviceaccount:runai-dashboard:runai-dashboard
+# (Not "create pods/exec": that form is read as a resource with no subresource and always says "no".)
+#
+# To take a namespace back: kubectl -n <ns> delete role,rolebinding dashboard-terminal
+# For a read-only terminal (no exec), delete the last rule below before applying.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: dashboard-terminal
+  namespace: NAMESPACE
+rules:
+  # get, describe and watch for the resources the terminal can show.
+  - apiGroups: [""]
+    resources: ["pods", "events", "services", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets", "replicasets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch"]
+  # logs and logs -f
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get"]
+  # exec. Newer kubectl versions open exec over a WebSocket, which needs get as well as create.
+  # Anyone who can use the terminal can run commands in any pod of this namespace.
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["get", "create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: dashboard-terminal
+  namespace: NAMESPACE
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: dashboard-terminal
+subjects:
+  - kind: ServiceAccount
+    name: runai-dashboard
+    namespace: runai-dashboard
