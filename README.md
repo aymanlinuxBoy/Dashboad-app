@@ -13,6 +13,10 @@ at `http://127.0.0.1:8088`. All CLI flags have an equivalent env var (e.g. `--ku
 `KUBE_CONTEXT`, `--port` / `PORT`) — see `--help` for the full list. Setting both
 `RUNAI_CLIENT_ID` and `RUNAI_CLIENT_SECRET` skips the interactive prompts.
 
+The v2 server (`python3 -m api`, run from `v2/backend`) also asks for a dashboard sign-in password
+(at least 12 characters). Set `DASHBOARD_PASSWORD` (and optionally `DASHBOARD_USER`, default `admin`)
+to skip the prompt; in a container it is required, because there is no terminal to ask on.
+
 ## Running in Docker
 
 ```

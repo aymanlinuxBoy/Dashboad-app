@@ -6,6 +6,7 @@ are not set. Defaults come from app-v2.py so the two entry points cannot drift a
 import argparse
 import getpass
 import os
+import sys
 
 import uvicorn
 
@@ -61,6 +62,10 @@ def main():
 
     # Sign-in is always on. The password lives only in this process; a restart signs everyone out.
     dashboard_user = os.environ.get('DASHBOARD_USER', 'admin')
+    if not os.environ.get('DASHBOARD_PASSWORD') and not sys.stdin.isatty():
+        # In a container there is no terminal to ask on, so say what to set instead of failing in getpass.
+        raise SystemExit('DASHBOARD_PASSWORD is not set and there is no terminal to ask on. '
+                         'Set DASHBOARD_PASSWORD (at least %d characters), and optionally DASHBOARD_USER.' % MIN_PASSWORD)
     dashboard_password = os.environ.get('DASHBOARD_PASSWORD') or getpass.getpass(
         'Dashboard sign-in password for user "%s" (hidden, at least %d characters): ' % (dashboard_user, MIN_PASSWORD))
     try:
