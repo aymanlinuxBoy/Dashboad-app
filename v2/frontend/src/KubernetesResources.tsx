@@ -2,8 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getJson, type Cluster, type Severity, type WhWorkload, type WorkloadHealth } from './api'
 
-// Port of the "Kubernetes resources" tab. Same data, filters and messages as the current page.
-// Not yet ported: opening a pod's details (the current page's pod dialog).
+import type { OpenPod } from './snapshot'
 
 type StatusKey = 'down' | 'critical' | 'warn'
 
@@ -37,9 +36,10 @@ function SeverityBadge({ severity }: { severity: Severity }) {
   return <span className={`status ${badge.cls}`}>{badge.label}</span>
 }
 
-export default function KubernetesResources() {
+export default function KubernetesResources({ onPod }: { onPod: OpenPod }) {
   const [cluster, setCluster] = useState<Cluster>('downstream')
   const [namespace, setNamespace] = useState('')
+  const [search, setSearch] = useState('')
   const [status, setStatus] = useState<StatusKey | ''>('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
@@ -48,16 +48,32 @@ export default function KubernetesResources() {
     queryFn: () => getJson<WorkloadHealth>('/api/workloads-health', { cluster }),
   })
 
-  if (health.isPending) return <section className="panel"><h2>Kubernetes resources</h2><p role="status">Loading workload data…</p></section>
-  if (health.isError) return <section className="panel"><h2>Kubernetes resources</h2><p className="error">{health.error.message}</p></section>
+  const header = (
+      <header>
+        <h2>Kubernetes workloads</h2>
+        <label>
+          Cluster{' '}
+          <select value={cluster} onChange={(e) => { clearFilters(); setExpanded(new Set()); setCluster(e.target.value as Cluster) }}>
+            <option value="downstream">GPU cluster (downstream)</option>
+            <option value="upstream">Control plane (upstream)</option>
+          </select>
+        </label>
+      </header>
+  )
+  if (health.isPending) return <section className="panel">{header}<p role="status">Loading workload data…</p></section>
+  if (health.isError) return <section className="panel">{header}<p className="error">{health.error.message}</p></section>
 
   const data = health.data
   // A namespace that is no longer configured is ignored, as on the current page.
   const activeNs = data.namespaces.includes(namespace) ? namespace : ''
   const inNamespace = data.workloads.filter((w) => !activeNs || w.namespace === activeNs)
-  const visible = status ? inNamespace.filter(STATUS_CARDS[status].test) : inNamespace
+  const term = search.trim().toLowerCase()
+  const visible = inNamespace.filter(w => (!status || STATUS_CARDS[status].test(w))
+    && (!term || w.name.toLowerCase().includes(term) || w.kind.toLowerCase().includes(term)
+      || w.pods.some(p => p.name.toLowerCase().includes(term))))
 
   const filterParts: string[] = []
+  if (search) filterParts.push(search)
   if (activeNs) filterParts.push(`namespace ${activeNs}`)
   if (status) filterParts.push(STATUS_CARDS[status].label.toLowerCase())
 
@@ -72,6 +88,7 @@ export default function KubernetesResources() {
 
   function clearFilters() {
     setNamespace('')
+    setSearch('')
     setStatus('')
   }
 
@@ -82,16 +99,7 @@ export default function KubernetesResources() {
 
   return (
     <section className="panel">
-      <header>
-        <h2>Kubernetes resources</h2>
-        <label>
-          Cluster{' '}
-          <select value={cluster} onChange={(e) => setCluster(e.target.value as Cluster)}>
-            <option value="downstream">GPU cluster (downstream)</option>
-            <option value="upstream">Control plane (upstream)</option>
-          </select>
-        </label>
-      </header>
+      {header}
 
       <p className="muted">Last refresh: {new Date(data.updatedAt).toLocaleString()}</p>
 
@@ -135,6 +143,7 @@ export default function KubernetesResources() {
             ))}
           </select>
         </label>
+        <label>Filter resources<input type="search" placeholder="Workload, kind or pod" value={search} onChange={e => setSearch(e.target.value)}/></label>
         <span className="muted">{filterParts.length ? `Showing: ${filterParts.join(' · ')}` : ''}</span>
         {filterParts.length > 0 && (
           <button type="button" onClick={clearFilters}>
@@ -172,6 +181,7 @@ export default function KubernetesResources() {
                 <WorkloadRows
                   key={key}
                   workload={w}
+                  onPod={(ns, pod) => onPod(ns, pod, cluster)}
                   open={open}
                   onToggle={() => toggleRow(key)}
                 />
@@ -184,12 +194,12 @@ export default function KubernetesResources() {
       {data.warnings.length > 0 && (
         <div className="reported">
           <h3>Reported pod warnings</h3>
-          <p className="muted">Shown here, but not on the current page.</p>
+
           <ul>
             {data.warnings.map((warning) => (
               <li key={`${warning.namespace}/${warning.pod}`}>
                 <SeverityBadge severity={warning.severity} /> {warning.namespace}/{warning.kind}/{warning.workload} · pod{' '}
-                {warning.pod}
+                <button className="link" onClick={() => onPod(warning.namespace,warning.pod,cluster)}>{warning.pod}</button>
                 {warning.reasons.length ? ` · ${warning.reasons.join(', ')}` : ''}
               </li>
             ))}
@@ -202,12 +212,12 @@ export default function KubernetesResources() {
   )
 }
 
-function WorkloadRows({ workload: w, open, onToggle }: { workload: WhWorkload; open: boolean; onToggle: () => void }) {
+function WorkloadRows({ workload: w, open, onToggle, onPod }: { onPod: OpenPod; workload: WhWorkload; open: boolean; onToggle: () => void }) {
   return (
     <>
       <tr
         className="clickable"
-        tabIndex={0}
+        aria-expanded={open} tabIndex={0}
         onClick={onToggle}
         onKeyDown={(e) => {
           if (e.key === 'Enter') onToggle()
@@ -237,7 +247,7 @@ function WorkloadRows({ workload: w, open, onToggle }: { workload: WhWorkload; o
         ) : (
           w.pods.map((p) => (
             <tr key={p.namespace + '/' + p.name} title={p.reasons.join(', ') || undefined}>
-              <td>↳ {p.name}</td>
+              <td>↳ <button className="link" onClick={() => onPod(p.namespace,p.name)}>{p.name}</button></td>
               <td>Pod</td>
               <td>{p.node ?? '—'}</td>
               <td />
