@@ -1,5 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { getJson, type Cluster, type NamespaceResponse } from './api'
 import {
@@ -17,7 +19,7 @@ export default function KubectlTerminal() {
     queryFn: () => getJson<NamespaceResponse>('/api/namespaces', { cluster: state.cluster }) })
 
   // Coming back to the tab: put the existing screen back on the page.
-  useEffect(() => { if (hostRef.current) attachTerminal(hostRef.current) }, [])
+  useEffect(() => { if (hostRef.current) return attachTerminal(hostRef.current) }, [])
 
   const live = state.status === 'connecting' || state.status === 'open'
 
@@ -29,7 +31,9 @@ export default function KubectlTerminal() {
       or when you sign out.</p>
     <form className="controls" onSubmit={e => {
       e.preventDefault()
-      if (state.namespace && !live && hostRef.current) connectTerminal(hostRef.current)
+      if (state.namespace && !live && hostRef.current) {
+        connectTerminal(hostRef.current, new Terminal({ cursorBlink: true, convertEol: true, fontSize: 13, scrollback: 5000 }), new FitAddon())
+      }
     }}>
       <label>Cluster <select value={state.cluster} disabled={live}
         onChange={e => chooseTarget(e.target.value as Cluster, '')}>
@@ -48,6 +52,6 @@ export default function KubectlTerminal() {
     </form>
     {namespaces.isError && <p role="status">Namespace list unavailable: {namespaces.error.message}</p>}
     <p>Status: {state.status}{state.note ? ' · ' + state.note : ''}</p>
-    <div ref={hostRef} style={{ height: '60vh', background: '#000', padding: '0.5rem' }} />
+    <div ref={hostRef} className="terminal-host" />
   </section>
 }

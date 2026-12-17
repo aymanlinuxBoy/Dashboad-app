@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { Terminal as XTerm } from '@xterm/xterm'
-import { FitAddon } from '@xterm/addon-fit'
+import type { Terminal as XTerm } from '@xterm/xterm'
+import type { FitAddon } from '@xterm/addon-fit'
 import type { Cluster } from './api'
 
 // The terminal session lives here, outside any React component, so it survives tab switches.
@@ -47,24 +47,21 @@ export function useTerminalSnapshot(): TerminalSnapshot {
   return useSyncExternalStore(subscribe, () => snapshot)
 }
 
-// Refit the screen when the window changes size, but only while it is attached to the page.
-window.addEventListener('resize', () => {
-  if (session && session.term.element?.isConnected) {
-    session.fit.fit()
-    session.sendResize()
-  }
-})
-
 export function chooseTarget(cluster: Cluster, namespace: string) {
   update({ cluster, namespace })
 }
 
 // Called when the Terminal tab is shown: put the existing screen into the new container.
 export function attachTerminal(host: HTMLElement) {
-  if (!session || !session.term.element) return
-  host.appendChild(session.term.element)
-  session.fit.fit()
-  session.sendResize()
+  if (session?.term.element) host.appendChild(session.term.element)
+  const observer = new ResizeObserver(() => {
+    if (session?.term.element?.parentElement === host) {
+      session.fit.fit()
+      session.sendResize()
+    }
+  })
+  observer.observe(host)
+  return () => observer.disconnect()
 }
 
 export function clearTerminal() {
@@ -86,13 +83,11 @@ export function closeTerminalSession() {
   update({ status: 'idle', note: null, hasScreen: false })
 }
 
-export function connectTerminal(host: HTMLElement) {
+export function connectTerminal(host: HTMLElement, term: XTerm, fit: FitAddon) {
   const { cluster, namespace } = snapshot
   closeTerminalSession() // a new connection starts with a fresh screen
   update({ status: 'connecting', note: null, hasScreen: true })
 
-  const term = new XTerm({ cursorBlink: true, convertEol: true, fontSize: 13, scrollback: 5000 })
-  const fit = new FitAddon()
   term.loadAddon(fit)
   term.open(host)
   fit.fit()

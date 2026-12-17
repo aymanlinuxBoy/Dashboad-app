@@ -44,7 +44,7 @@ export default function NodeNetwork() {
     refetchInterval: 30_000,
   })
 
-  return <section>
+  return <section className="panel">
     <h2>Node network</h2>
     <p>Downstream (GPU) nodes, from Prometheus. Throughput is the 5-minute average.</p>
     {query.isPending && <p>Loading node network metrics…</p>}

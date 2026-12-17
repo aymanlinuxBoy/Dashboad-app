@@ -1,19 +1,17 @@
 import { useEffect, useState } from 'react'
-import { getJson, postJson, SIGNED_OUT_EVENT } from './api'
+import { getJson, postJson, SIGNED_OUT_EVENT, type Cluster } from './api'
 import Login from './Login'
 import { closeTerminalSession } from './terminalSession'
 import Logs from './Logs'
 import CustomTabEditor from './CustomTabEditor'
-import { PANELS, isPanelId, type PanelId } from './panels'
+import { PANELS, isPanelId } from './panels'
 import { SavedQueryPanel } from './PromQL'
 import { useSavedQueries } from './savedQueries'
 import { loadCustomTabs, newTabId, saveCustomTabs, type CustomTab } from './customTabs'
 
-// Built-in tabs come first, in this order. Tabs the user made follow them.
-const BUILTIN: PanelId[] = ['overview', 'nodes', 'gpu', 'kubernetes', 'storage', 'network', 'alert-rules', 'availability', 'logs', 'status',
-  'promql', 'datasources', 'terminal', 'pod-shell']
+import { Workspace } from './Workspace'
 
-type Pod = { namespace: string; pod: string } | null
+type Pod = { cluster: Cluster; namespace: string; pod: string } | null
 
 function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => void }) {
   const [customTabs, setCustomTabs] = useState<CustomTab[]>(() => loadCustomTabs())
@@ -26,15 +24,11 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
   // The Terminal session outlives tab switches. It ends when the dashboard goes away (sign-out).
   useEffect(() => () => closeTerminalSession(), [])
 
-  const tabs = [
-    ...BUILTIN.map(id => ({ id: id as string, label: PANELS[id].label })),
-    ...customTabs.map(t => ({ id: t.id, label: t.title })),
-  ]
   const current = customTabs.find(t => t.id === tab) ?? null
 
   // Opening a pod from Overview or from a custom tab goes to the built-in Logs tab with that pod.
-  function openPod(namespace: string, name: string) {
-    setPod({ namespace, pod: name })
+  function openPod(namespace: string, name: string, cluster: Cluster = 'downstream') {
+    setPod({ cluster, namespace, pod: name })
     setEditing(null)
     setTab('logs')
   }
@@ -66,38 +60,8 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
   const editingTab = editing && editing !== 'new' ? customTabs.find(t => t.id === editing) ?? null : null
 
   return (
-    <main className="shell">
-      <header>
-        <div className="header-top">
-          <h1>Run:ai dashboard</h1>
-          <button type="button" onClick={onSignOut}>Sign out{user ? ` (${user})` : ''}</button>
-        </div>
-        <nav className="tabs" role="tablist" aria-label="Sections">
-          {tabs.map(({ id, label }, index) => <button key={id} id={'tab-' + id} role="tab"
-            aria-selected={tab === id} aria-controls="section-content" tabIndex={tab === id ? 0 : -1}
-            className={tab === id ? 'tab active' : 'tab'}
-            onClick={() => selectTab(id)}
-            onKeyDown={event => {
-              const destinations: Record<string, number> = {
-                ArrowRight: (index + 1) % tabs.length, ArrowLeft: (index + tabs.length - 1) % tabs.length,
-                Home: 0, End: tabs.length - 1,
-              }
-              const next = destinations[event.key]
-              if (next === undefined) return
-              event.preventDefault()
-              const button = event.currentTarget.parentElement?.children[next] as HTMLButtonElement
-              button.focus()
-              button.click()
-            }}>{label}</button>)}
-        </nav>
-      </header>
-
-      <div className="customize-bar">
-        <button type="button" onClick={() => setEditing('new')}>+ New tab</button>
-        {current && <button type="button" onClick={() => setEditing(current.id)}>Edit this tab</button>}
-        {customTabs.length > 0 && <span className="muted">{customTabs.length} custom {customTabs.length === 1 ? 'tab' : 'tabs'} saved in this browser</span>}
-      </div>
-
+    <Workspace tab={tab} user={user} tabs={customTabs} editing={editing} onSelect={selectTab}
+      onPod={openPod} onEdit={setEditing} onSignOut={onSignOut}>
       {editing !== null ? (
         <CustomTabEditor
           key={editing}
@@ -108,25 +72,21 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
           onDelete={deleteTab}
           onCancel={() => setEditing(null)}
         />
-      ) : (
-        <div id="section-content" role="tabpanel" aria-labelledby={'tab-' + tab}>
-          {current ? (
-            <div className="custom-tab">
-              {current.panels.map(id => {
-                if (isPanelId(id)) return <div key={id} className="custom-panel">{PANELS[id].render(openPod)}</div>
-                // A saved query that was deleted is skipped, so the rest of the tab still shows.
-                const query = queries.find(q => q.id === id)
-                return query ? <div key={id} className="custom-panel"><SavedQueryPanel query={query} /></div> : null
-              })}
-            </div>
-          ) : (
-            BUILTIN.includes(tab as PanelId) && (tab === 'logs'
-              ? <Logs key={pod ? pod.namespace + '/' + pod.pod : 'logs'} initialPod={pod} />
-              : PANELS[tab as PanelId].render(openPod))
-          )}
+      ) : current ? (
+        <div className="custom-tab">
+          {current.panels.map(id => {
+            if (isPanelId(id)) return <div key={id} className="custom-panel">{PANELS[id].render(openPod)}</div>
+            // A saved query that was deleted is skipped, so the rest of the tab still shows.
+            const query = queries.find(q => q.id === id)
+            return query ? <div key={id} className="custom-panel"><SavedQueryPanel query={query} /></div> : null
+          })}
         </div>
+      ) : (
+        isPanelId(tab) && (tab === 'logs'
+          ? <Logs key={pod ? pod.cluster + '/' + pod.namespace + '/' + pod.pod : 'logs'} initialPod={pod} />
+          : PANELS[tab].render(openPod))
       )}
-    </main>
+    </Workspace>
   )
 }
 
@@ -161,7 +121,7 @@ export default function App() {
     setState('out')
   }
 
-  if (state === 'checking') return <main className="shell"><p>Loading…</p></main>
+  if (state === 'checking') return <main className="checking"><p>Loading…</p></main>
   if (state === 'out') return <Login onSignedIn={name => { setUser(name); setState('in') }} />
   return <Dashboard user={user} onSignOut={() => void signOut()} />
 }

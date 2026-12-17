@@ -6,7 +6,7 @@ import '@xterm/xterm/css/xterm.css'
 import { getJson, type Cluster, type NamespaceResponse } from './api'
 
 type Status = 'idle' | 'connecting' | 'open' | 'closed'
-type Session = { ws: WebSocket; term: XTerm; fit: FitAddon; onResize: () => void }
+type Session = { ws: WebSocket; term: XTerm; observer: ResizeObserver }
 
 // Proof of concept: an interactive shell inside one pod, over a WebSocket (api/pod_shell.py).
 // Everything typed runs in that container. The backend applies the Origin, name and session limits.
@@ -27,7 +27,7 @@ export default function PodShell() {
     const session = sessionRef.current
     if (!session) return
     sessionRef.current = null
-    window.removeEventListener('resize', session.onResize)
+    session.observer.disconnect()
     session.ws.close()
     session.term.dispose()
   }
@@ -54,9 +54,9 @@ export default function PodShell() {
     const sendResize = () => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }))
     }
-    const onResize = () => { fit.fit(); sendResize() }
-    window.addEventListener('resize', onResize)
-    sessionRef.current = { ws, term, fit, onResize }
+    const observer = new ResizeObserver(() => { fit.fit(); sendResize() })
+    observer.observe(host)
+    sessionRef.current = { ws, term, observer }
 
     ws.onopen = () => { setStatus('open'); sendResize(); term.focus() }
     ws.onmessage = event => { if (typeof event.data === 'string') term.write(event.data) }
@@ -100,6 +100,6 @@ export default function PodShell() {
     </form>
     {namespaces.isError && <p role="status">Namespace list unavailable: {namespaces.error.message}</p>}
     <p>Status: {status}{note ? ' · ' + note : ''}</p>
-    <div ref={hostRef} style={{ height: '60vh', background: '#000', padding: '0.5rem' }} />
+    <div ref={hostRef} className="terminal-host" />
   </section>
 }

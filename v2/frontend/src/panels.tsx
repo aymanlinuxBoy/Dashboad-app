@@ -1,4 +1,6 @@
-import type { ReactNode } from 'react'
+import Pods from './Pods'
+import type { OpenPod } from './snapshot'
+import { Suspense, type ReactNode } from 'react'
 import KubernetesResources from './KubernetesResources'
 import { Overview, Nodes } from './ClusterMetrics'
 import Logs from './Logs'
@@ -10,21 +12,19 @@ import Availability from './Availability'
 import SystemStatus from './SystemStatus'
 import PromQL from './PromQL'
 import DataSources from './DataSources'
-import KubectlTerminal from './KubectlTerminal'
-import PodShell from './PodShell'
+import { KubectlTerminal, PodShell } from './TerminalPanels'
 
-export type PanelId = 'overview' | 'nodes' | 'gpu' | 'kubernetes' | 'storage' | 'availability' | 'logs' | 'status'
+export type PanelId = 'pods' | 'overview' | 'nodes' | 'gpu' | 'kubernetes' | 'storage' | 'availability' | 'logs' | 'status'
   | 'promql' | 'datasources' | 'availability-downstream' | 'network' | 'alert-rules' | 'terminal' | 'pod-shell'
-
-type OpenPod = (namespace: string, pod: string) => void
 
 // The panels a tab can contain. Each one is a built-in component, so a custom tab can only show
 // what the dashboard already knows how to show. It cannot add its own queries.
 export const PANELS: Record<PanelId, { label: string; render: (openPod: OpenPod) => ReactNode }> = {
   overview: { label: 'Overview', render: (openPod) => <Overview onPod={openPod} /> },
+  pods: { label: 'Pods', render: onPod => <Pods onPod={onPod} /> },
   nodes: { label: 'Nodes', render: () => <Nodes /> },
   gpu: { label: 'GPU metrics', render: () => <GpuMetrics /> },
-  kubernetes: { label: 'Kubernetes resources', render: () => <KubernetesResources /> },
+  kubernetes: { label: 'Kubernetes resources', render: onPod => <KubernetesResources onPod={onPod} /> },
   storage: { label: 'Storage', render: () => <Storage /> },
   network: { label: 'Node network', render: () => <NodeNetwork /> },
   'alert-rules': { label: 'Alert rules', render: () => <AlertRules /> },
@@ -33,8 +33,8 @@ export const PANELS: Record<PanelId, { label: string; render: (openPod: OpenPod)
   status: { label: 'System status', render: () => <SystemStatus /> },
   promql: { label: 'PromQL query', render: () => <PromQL /> },
   datasources: { label: 'Data sources', render: () => <DataSources /> },
-  terminal: { label: 'Terminal', render: () => <KubectlTerminal /> },
-  'pod-shell': { label: 'Pod shell (POC)', render: () => <PodShell /> },
+  terminal: { label: 'Terminal', render: () => <Suspense fallback={<p>Loading terminal…</p>}><KubectlTerminal /></Suspense> },
+  'pod-shell': { label: 'Pod shell (POC)', render: () => <Suspense fallback={<p>Loading shell…</p>}><PodShell /></Suspense> },
   'availability-downstream': { label: 'Node availability (downstream only)',
     render: () => <Availability clusters={['downstream']} /> },
 }
