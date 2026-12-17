@@ -19,7 +19,14 @@ type Metrics = {
       byType: { gpuType: string; nodes: number; readyNodes: number; gpus: number; gpuMemoryGiB: Value }[]
       nodes: { name: string; status: string; nodePool: string | null; gpuType: string; gpuCount: number; gpuMemoryGiB: Value }[]
     }
-    projectQuota?: Record<string, { GPU_QUOTA?: Series; GPU_ALLOCATION?: Series; error?: string }>
+    projectQuota?: Record<string, {
+      gpuQuota?: number | null
+      department?: string | null
+      ALLOCATED_GPUS?: Series
+      GPU_UTILIZATION?: Series
+      GPU_MEMORY_UTILIZATION?: Series
+      error?: string
+    }>
   }
 }
 
@@ -232,14 +239,22 @@ export default function RunaiMonitor() {
       </div>
       <Table
         title="Project GPU quota"
-        headers={['Project', 'GPU quota', 'GPU allocation', 'Idle GPUs']}
+        headers={['Project', 'Department', 'GPU quota', 'Allocated GPUs', 'Avg GPU util (1h)', 'Avg GPU mem util (1h)']}
         rows={Object.entries(projectQuota).map(([project, q]) => {
-          const quota = latest(q.GPU_QUOTA)
-          const alloc = latest(q.GPU_ALLOCATION)
-          const idle = quota != null && alloc != null ? Math.max(0, quota - alloc) : null
+          const quota = q.gpuQuota ?? null
+          const alloc = latest(q.ALLOCATED_GPUS)
+          const util = latest(q.GPU_UTILIZATION)
+          const memUtil = latest(q.GPU_MEMORY_UTILIZATION)
           return {
             key: project,
-            cells: [project, quota, alloc, idle],
+            cells: [
+              project,
+              q.department ?? '—',
+              quota,
+              alloc,
+              util != null ? (util * 100).toFixed(1) + '%' : null,
+              memUtil != null ? (memUtil * 100).toFixed(1) + '%' : null,
+            ],
           }
         })}
       />

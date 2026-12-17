@@ -252,16 +252,28 @@ class Runai(StaleCache):
 
         def projects_quota():
             out = {}
-            names = sorted(projects) if projects is not None else sorted(
-                p.get('name') for p in self._paged('/api/v1/org-unit/projects', 'projects') if p.get('name'))
+            all_projects = self._paged('/api/v1/org-unit/projects', 'projects')
+            proj_by_name = {p.get('name'): p for p in all_projects if p.get('name')}
+            names = sorted(projects) if projects is not None else sorted(proj_by_name)
             for name in names:
-                pid = self._project_id(name)
+                p = proj_by_name.get(name, {})
+                pid = str(p.get('id') or '')
                 if not pid:
                     out[name] = {'error': 'project not found'}
                     continue
-                q = dict(window, metricType=['GPU_QUOTA', 'GPU_ALLOCATION'])
-                out[name] = self._series(self._get('/api/v1/org-unit/projects/%s/metrics?%s'
-                                                   % (pid, urlencode(q, doseq=True))))
+                # GPU quota is a static config value on the project object, not a time series
+                gpu_quota = self._num(p.get('deservedGpus') or p.get('requestedGpu') or p.get('gpuQuota'))
+                dept = p.get('departmentName') or p.get('department') or None
+                q = dict(window, metricType=['ALLOCATED_GPUS', 'GPU_UTILIZATION', 'GPU_MEMORY_UTILIZATION'])
+                series = self._series(self._get('/api/v1/org-unit/projects/%s/metrics?%s'
+                                               % (pid, urlencode(q, doseq=True))))
+                out[name] = {
+                    'gpuQuota': gpu_quota,
+                    'department': dept,
+                    'ALLOCATED_GPUS': series.get('ALLOCATED_GPUS', []),
+                    'GPU_UTILIZATION': series.get('GPU_UTILIZATION', []),
+                    'GPU_MEMORY_UTILIZATION': series.get('GPU_MEMORY_UTILIZATION', []),
+                }
             return out
 
         def cluster_info():
