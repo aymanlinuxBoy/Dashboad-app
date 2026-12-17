@@ -3,7 +3,7 @@ import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, Bell, Box, Boxes, ChartNoAxesCombined, ChevronRight, Clock3, Cpu, Database,
   HardDrive, LayoutDashboard, LayoutGrid, LogOut, Moon, Network, PanelLeft, Pencil, Plus, RefreshCw,
-  ScrollText, Search, Server, SquareTerminal, Sun, Terminal, X, type LucideIcon,
+  ScrollText, Search, Server, SquareTerminal, Sun, Terminal, X, Layers3, type LucideIcon,
 } from 'lucide-react'
 import { PANELS, type PanelId } from './panels'
 import { useSnapshot, type OpenPod } from './snapshot'
@@ -15,6 +15,9 @@ const groups: [string, [PanelId, LucideIcon, string?][]][] = [
   ['Cluster', [
     ['overview', LayoutDashboard], ['nodes', Server], ['pods', Box], ['kubernetes', Boxes, 'Workloads'],
     ['gpu', Cpu], ['storage', HardDrive], ['network', Network, 'Network'],
+  ]],
+  ['Run:ai', [
+    ['runai', Layers3, 'Run:ai monitor'],
   ]],
   ['Observability', [
     ['logs', ScrollText], ['alert-rules', Bell], ['availability', Clock3, 'Availability'], ['promql', ChartNoAxesCombined],

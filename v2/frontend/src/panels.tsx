@@ -13,9 +13,10 @@ import SystemStatus from './SystemStatus'
 import PromQL from './PromQL'
 import DataSources from './DataSources'
 import { KubectlTerminal, PodShell } from './TerminalPanels'
+import RunaiMonitor from './RunaiMonitor'
 
 export type PanelId = 'pods' | 'overview' | 'nodes' | 'gpu' | 'kubernetes' | 'storage' | 'availability' | 'logs' | 'status'
-  | 'promql' | 'datasources' | 'availability-downstream' | 'network' | 'alert-rules' | 'terminal' | 'pod-shell'
+  | 'promql' | 'datasources' | 'availability-downstream' | 'network' | 'alert-rules' | 'terminal' | 'pod-shell' | 'runai'
 
 // The panels a tab can contain. Each one is a built-in component, so a custom tab can only show
 // what the dashboard already knows how to show. It cannot add its own queries.
@@ -37,6 +38,7 @@ export const PANELS: Record<PanelId, { label: string; render: (openPod: OpenPod)
   'pod-shell': { label: 'Pod shell (POC)', render: () => <Suspense fallback={<p>Loading shell…</p>}><PodShell /></Suspense> },
   'availability-downstream': { label: 'Node availability (downstream only)',
     render: () => <Availability clusters={['downstream']} /> },
+  runai: { label: 'Run:ai', render: () => <RunaiMonitor /> },
 }
 
 // The order of the built-in tabs, and the order panels appear in the editor.
