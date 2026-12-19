@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getJson, type WorkloadHealth } from './api'
 import { AlertTriangle, Boxes, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, Cpu, Layers3, Server } from 'lucide-react'
 import { useSnapshot } from './snapshot'
-import { NodeUsage, Utilization, WorkloadChart, type Series } from './OverviewCharts'
+import { NodeUsage, Utilization, WorkloadChart, type Series, ProjectValue, type ProjectQuota } from './OverviewCharts'
 import NodeAlertForm from './NodeAlertForm'
 
 const cardTones: Record<string, string> = {
@@ -14,7 +14,6 @@ const cardTones: Record<string, string> = {
 
 type Value = number | null
 
-type Quota = { GPU_QUOTA?: Series; GPU_ALLOCATION?: Series; error?: string }
 type Metrics = {
   updatedAt: string
   errors: Record<string, string>
@@ -23,7 +22,7 @@ type Metrics = {
     cluster?: { name: string; version: string }
     nodes?: Record<string, Value>
     workloads?: { IDLE_ALLOCATED_GPUS?: Value; pendingBuckets?: { bucket: string; count: Value }[] }
-    projectQuota?: Record<string, Quota>
+    projectQuota?: Record<string, ProjectQuota>
     gpuNodes?: {
       byType: { gpuType: string; nodes: number; readyNodes: number; gpus: number; gpuMemoryGiB: Value }[]
       nodes: { name: string; status: string; nodePool: string | null; gpuType: string; gpuCount: number; gpuMemoryGiB: Value }[]
@@ -111,7 +110,6 @@ export function Nodes() {
     </>}
   </section>
 }
-const latest = (series?: Series) => series?.findLast(p => p.v != null)?.v
 function elapsed(w: Workload) {
   const seconds = w.runningSeconds ?? w.pendingSeconds
   if (seconds == null) return '—'
@@ -342,7 +340,7 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
       rows={names.map(name => {
         const q = quota?.[name]
         const mine = records?.filter(w => w.projectName === name)
-        return { key: name, cells: [name,q?.error ?? latest(q?.GPU_QUOTA),latest(q?.GPU_ALLOCATION),
+        return { key: name, cells: [name,q?.error ?? <ProjectValue key="GPU_QUOTA" row={q} metric="GPU_QUOTA" />,<ProjectValue key="GPU_ALLOCATION" row={q} metric="GPU_ALLOCATION" />,
           mine?.filter(w => w.phase === 'Running').length,mine?.filter(w => w.phase === 'Pending').length,mine?.length] }
       })} />}
     </section>

@@ -22,6 +22,7 @@ from api.alert_rules import RULES_PATH, RuleError, RuleWriter, add_health
 from api.node_alerts import build as build_node_alert, parse_phrase
 from api.disk_health import build_disk_health
 from api.network import build_network
+from api.resources import resource_yaml, resources as list_resources
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
 from api.legacy import REPO_ROOT, app_v2
 from api.terminal import MAX_COMMAND, run as run_command
@@ -178,8 +179,15 @@ def create_app(state):
     alert_cache = TTLCache(max_entries=1)
 
     def fetch_alerts():
-        with urlopen(alertmanager + '/api/v2/alerts', timeout=8) as response:
-            entries = json.load(response)
+        try:
+            with urlopen(alertmanager + '/api/v2/alerts', timeout=8) as response:
+                entries = json.load(response)
+        except URLError as exc:
+            # The default service DNS name only resolves inside Kubernetes.
+            if os.environ.get('ALERTMANAGER_URL') or isinstance(exc, HTTPError):
+                raise
+            entries = json.loads(state.kube._raw_text(
+                '/api/v1/namespaces/monitoring/services/kube-prometheus-stack-alertmanager:9093/proxy/api/v2/alerts'))
         if not isinstance(entries, list):
             raise ValueError('Unexpected alert response')
         rows = []
@@ -199,7 +207,7 @@ def create_app(state):
     def alerts():
         try:
             return _json(200, alert_cache.get_or_compute('alerts', 15, fetch_alerts))
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, KubeError):
             return _error(502, 'Alertmanager unavailable. Check the service address and readiness.')
 
     @app.get('/api/datasources')
@@ -352,6 +360,34 @@ def create_app(state):
     def log_insights(namespace: str = '', q: str = '', exact: str = '', limit: str = '',
                      pod: str = '', cluster: str = ''):
         return _log_query(state, 'insights', namespace, q, exact, limit, cluster, pod)
+
+    @app.get('/api/resources')
+    def resources(cluster: str = '', resource: str = '', namespace: str = '', cursor: str = ''):
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        try:
+            return _json(200, list_resources(state.kube_views[view], resource, namespace, cursor))
+        except ValueError as e:
+            return _error(400, str(e))
+        except KubeError as e:
+            return _error(502, str(e))
+        except Exception:
+            return _error(502, 'Resource data unavailable.')
+
+    @app.get('/api/resource-yaml')
+    def manifest(cluster: str = '', resource: str = '', namespace: str = '', name: str = '', uid: str = ''):
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        try:
+            return _json(200, resource_yaml(state.kube_views[view], resource, namespace, name, uid))
+        except ValueError:
+            return _error(400, 'Invalid resource, name or namespace.')
+        except KubeError as e:
+            return _error(502, str(e))
+        except Exception:
+            return _error(502, 'Resource YAML unavailable.')
 
     @app.get('/api/kubernetes')
     def kubernetes(cluster: str = ''):

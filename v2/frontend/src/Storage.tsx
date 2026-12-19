@@ -42,6 +42,7 @@ function Table({ title, headers, rows }: {
 
 function Report({ data }: { data: StorageReport }) {
   const totals = data.cluster
+  const full = data.volumes.filter(v => v.fullPct != null && v.fullPct >= 99)
   const cards = [
     ['Disk IOPS', totals.diskIops], ['Disk throughput (MB/s)', totals.diskMBps],
     ['Network in (MB/s)', totals.netInMBps], ['Network out (MB/s)', totals.netOutMBps],
@@ -51,6 +52,9 @@ function Report({ data }: { data: StorageReport }) {
   return <>
     <p>Refreshed {new Date(data.updatedAt).toLocaleString()} · {data.window}</p>
     {Object.entries(data.errors).map(([source, message]) => <p role="status" key={source}>{source}: {message}</p>)}
+    {full.length > 0 && <div className="error" role="alert">
+      Storage at or above 99% · {full.map(v => v.namespace + '/' + v.claim + ' (' + percent(v.fullPct) + ')').join(', ')}
+    </div>}
     <div className="cards">{cards.map(([label, value]) => <div key={label} className="card">
       <div className="label">{label}</div><div className="number">{value ?? '—'}</div>
     </div>)}</div>

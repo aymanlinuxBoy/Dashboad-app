@@ -13,3 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 _spec = importlib.util.spec_from_file_location('app_v2', REPO_ROOT / 'app-v2.py')
 app_v2 = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(app_v2)
+
+# Metrics Server can emit CPU in microcores as well as millicores and nanocores.
+# This module instance is private to the FastAPI process.
+app_v2._UNITS.append(('u', 1e-6))

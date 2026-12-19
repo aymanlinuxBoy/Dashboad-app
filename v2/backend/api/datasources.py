@@ -182,13 +182,15 @@ def _step_for(minutes, step):
 
 
 class PromQL:
-    def __init__(self, store, cache=None, opener=None):
+    def __init__(self, store, cache=None, opener=None, clusters=None):
+        self.clusters = clusters or {}
         self.store = store
         self.cache = cache or TTLCache(max_entries=64)
         self.opener = opener or _OPENER
 
     def query_range(self, source_id, expr, minutes, step):
-        source = self.store.get(source_id)
+        cluster = self.clusters.get(source_id)
+        source = ({'name': source_id, 'url': source_id} if cluster else self.store.get(source_id))
         if source is None:
             raise DataSourceError('Unknown data source.')
         expr = (expr or '').strip()
@@ -200,11 +202,14 @@ class PromQL:
             raise DataSourceError('The time range must be between 1 minute and 7 days.')
         step = _step_for(minutes, step)
         key = ('promql', source_id, source['url'], expr, minutes, step)
-        return self.cache.get_or_compute(key, RESULT_TTL, lambda: self._fetch(source, expr, minutes, step))
+        return self.cache.get_or_compute(key, RESULT_TTL, lambda: self._fetch(source, expr, minutes, step, cluster))
 
-    def _fetch(self, source, expr, minutes, step):
+    def _fetch(self, source, expr, minutes, step, cluster=None):
         end = int(time.time()) // step * step
         start = end - minutes * 60
+        if cluster:
+            result = cluster._prom_range(expr, start, end, step)
+            return self._format(source, expr, start, end, step, result)
         params = urllib.parse.urlencode({'query': expr, 'start': start, 'end': end, 'step': step})
         request = urllib.request.Request(source['url'] + '/api/v1/query_range?' + params,
                                          headers={'Accept': 'application/json'})
@@ -220,6 +225,10 @@ class PromQL:
         if body.get('status') != 'success':
             raise DataSourceError(str(body.get('error') or 'The query failed.'))
         result = body.get('data', {}).get('result', [])
+        return self._format(source, expr, start, end, step, result)
+
+    @staticmethod
+    def _format(source, expr, start, end, step, result):
         series = []
         for item in result[:MAX_SERIES]:
             # Prometheus returns NaN for some samples. JSON has no NaN, so those points are dropped.

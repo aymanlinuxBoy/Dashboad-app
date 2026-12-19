@@ -13,7 +13,7 @@ import type { Cluster } from './api'
 type Destination = { id: string; label: string; icon: LucideIcon; group: string }
 const groups: [string, [PanelId, LucideIcon, string?][]][] = [
   ['Cluster', [
-    ['overview', LayoutDashboard], ['nodes', Server], ['pods', Box], ['kubernetes', Boxes, 'Workloads'],
+    ['overview', LayoutDashboard], ['nodes', Server], ['pods', Box], ['kubernetes', Boxes],
     ['gpu', Cpu], ['storage', HardDrive], ['network', Network, 'Network'],
   ]],
   ['Run:ai', [
@@ -29,7 +29,7 @@ const groups: [string, [PanelId, LucideIcon, string?][]][] = [
 const builtins = groups.flatMap(([group, items]) => items.map(([id, icon, label]) =>
   ({ id, icon, label: label ?? PANELS[id].label, group })))
 export function Brand() {
-  return <span className="brand"><img src="/favicon.svg" width="31" height="31" alt=""/>Centralized<span>-monitoring</span></span>
+  return <span className="brand"><img src="/favicon.svg" width="31" height="31" alt=""/><span>Centralized <span>Monitoring</span></span></span>
 }
 
 function Palette({ items, navigate, openPod, close }: {

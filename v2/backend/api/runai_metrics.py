@@ -1,0 +1,91 @@
+"""Project time series supported by Run:ai, kept separate from the standalone dashboard."""
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode, quote
+
+from api.cache import TTLCache
+from api.legacy import app_v2
+
+
+class Runai(app_v2.Runai):
+    def __init__(self, *args, kube=None, **kwargs):
+        self.kube = kube
+        super().__init__(*args, **kwargs)
+        self._project_list = TTLCache(max_entries=1)
+
+    def _paged(self, path, key, limit=100, max_pages=20):
+        fetch = super()._paged
+        if key != 'projects':
+            return fetch(path, key, limit, max_pages)
+        # The base metrics collector also enumerates projects, even for an empty selection.
+        return self._project_list.get_or_compute((path, limit, max_pages), 25,
+                                                 lambda: fetch(path, key, limit, max_pages))
+
+    def _metrics_now(self, projects):
+        # Reuse cluster-wide sections, but skip the legacy project metric requests.
+        report = super()._metrics_now(set())
+        if 'projectQuota' in report['errors']:
+            return report
+        rows = report['sections']['projectQuota'] = {}
+        missing = {}
+        available = {p['name']: p for p in self._paged('/api/v1/org-unit/projects', 'projects') if p.get('name')}
+        params = urlencode(dict(report['window'], metricType=['GPU_QUOTA', 'GPU_ALLOCATION']), doseq=True)
+        for name in sorted(available if projects is None else projects):
+            project = available.get(name, {})
+            pid = project.get('id')
+            if pid is None:
+                rows[name] = {'error': 'project not found'}
+                continue
+            department = project.get('departmentName') or project.get('department')
+            if isinstance(department, dict):
+                department = department.get('name')
+            row = rows[name] = {'department': department if isinstance(department, str) else None}
+            try:
+                path = '/api/v1/org-unit/projects/%s/metrics?%s' % (quote(str(pid), safe=''), params)
+                row.update(self._series(self._get(path)))
+                absent = [key for key in ('GPU_QUOTA', 'GPU_ALLOCATION')
+                          if not any(point['v'] is not None for point in row.get(key, []))]
+                if absent:
+                    missing[str(pid)] = (row, absent)
+            except HTTPError as exc:
+                row['error'] = 'Run:ai returned HTTP %s' % exc.code
+            except (URLError, TimeoutError):
+                row['error'] = 'Cannot reach Run:ai'
+            except (TypeError, KeyError, AttributeError, ValueError):
+                row['error'] = 'Unexpected project metrics response'
+        if missing:
+            report['errors']['projectHistory'] = (
+                'Run:ai returned incomplete GPU history for %d projects. Current Kubernetes values are marked separately.'
+                % len(missing))
+            if self.kube:
+                try:
+                    current = current_projects(self.kube)
+                    for pid, (row, absent) in missing.items():
+                        row['current'] = {key: current[pid][key] for key in absent if key in current.get(pid, {})}
+                except (app_v2.KubeError, ValueError, KeyError, TypeError, AttributeError):
+                    report['errors']['currentProjects'] = 'Kubernetes project values unavailable.'
+        failed = sum('error' in row for row in rows.values())
+        if failed:
+            report['errors']['projectQuota'] = 'Metrics unavailable for %d of %d projects' % (failed, len(rows))
+        return report
+
+
+def current_projects(kube):
+    """Current Run:ai CR values only. Missing allocations are not requests or observed zeros."""
+    objects = kube._run(['get', 'projects.kai.resources', '-o', 'json'])
+    result = {}
+    for project in objects['items']:
+        meta = project['metadata']
+        pid = (meta.get('labels') or {}).get('runai/project-id')
+        if not pid:
+            continue
+        queues = (project.get('spec') or {}).get('queues') or []
+        quotas = [q.get('resources', {}).get('gpu', {}).get('deserved') for q in queues]
+        status = project.get('status') or {}
+        allocated = (status.get('quotaStatus') or {}).get('allocated') or {}
+        values = {}
+        if quotas and all(isinstance(v, (float, int)) and v >= 0 for v in quotas):
+            values['GPU_QUOTA'] = sum(quotas)
+        if 'nvidia.com/gpu' in allocated:
+            values['GPU_ALLOCATION'] = app_v2.qty(allocated['nvidia.com/gpu'])
+        result[str(pid)] = values
+    return result

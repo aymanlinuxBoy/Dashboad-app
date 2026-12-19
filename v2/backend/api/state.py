@@ -6,6 +6,7 @@ from api.cache import TTLCache
 from api.collector import Collector, build_jobs
 from api.datasources import DataSourceStore, PromQL
 from api.legacy import app_v2
+from api.runai_metrics import Runai
 
 
 @dataclass
@@ -30,15 +31,17 @@ class State:
 
     def __post_init__(self):
         if self.promql is None:
-            self.promql = PromQL(self.datasources)
+            self.promql = PromQL(self.datasources, clusters={
+                'cluster-' + name: kube for name, kube in self.kube_views.items()
+            })
 
 
 def build_state(*, client, secret, runai_base_url, projects, kube_context, kubectl,
                 loki_context, loki_cluster, control_context, control_loki_cluster,
                 workload_config, allowed_hosts, log_ttl=20.0,
                 collector_enabled=True, collector_idle=900.0, log_prewarm=0.0, datasource_path=None, auth=None):
-    api = app_v2.Runai(client, secret, runai_base_url)
     kube = app_v2.Kube(kubectl, kube_context)
+    api = Runai(client, secret, runai_base_url, kube=kube)
     loki = app_v2.Loki(kubectl, loki_context, loki_cluster,
                        sample_cache=TTLCache(max_entries=4), sample_ttl=log_ttl)
     state = State(

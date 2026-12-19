@@ -2,7 +2,7 @@ import { type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Cpu, Layers3, Server, Zap } from 'lucide-react'
 import { getJson } from './api'
-import { Utilization, WorkloadChart, type Series } from './OverviewCharts'
+import { Utilization, WorkloadChart, type Series, ProjectValue, type ProjectQuota } from './OverviewCharts'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -19,14 +19,7 @@ type Metrics = {
       byType: { gpuType: string; nodes: number; readyNodes: number; gpus: number; gpuMemoryGiB: Value }[]
       nodes: { name: string; status: string; nodePool: string | null; gpuType: string; gpuCount: number; gpuMemoryGiB: Value }[]
     }
-    projectQuota?: Record<string, {
-      gpuQuota?: number | null
-      department?: string | null
-      ALLOCATED_GPUS?: Series
-      GPU_UTILIZATION?: Series
-      GPU_MEMORY_UTILIZATION?: Series
-      error?: string
-    }>
+    projectQuota?: Record<string, ProjectQuota>
   }
 }
 
@@ -45,7 +38,6 @@ type GpuReport = { updatedAt: string; devices: Device[]; avgUtilPct: number | nu
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-const latest = (s?: Series) => s?.findLast(p => p.v != null)?.v ?? null
 
 function elapsed(w: Workload) {
   const secs = w.runningSeconds ?? w.pendingSeconds
@@ -114,7 +106,7 @@ export default function RunaiMonitor() {
 
   // Derived counts
   const totalGpus = gpuNodes?.byType.reduce((s, t) => s + t.gpus, 0) ?? null
-  const readyGpus = gpuNodes?.byType.reduce((s, t) => s + t.readyNodes * Math.round(t.gpus / (t.nodes || 1)), 0) ?? null
+  const readyGpus = gpuNodes?.nodes.reduce((s, n) => s + (n.status === 'Ready' ? n.gpuCount : 0), 0) ?? null
   const runningWorkloads = records.filter(w => w.phase === 'Running').length
   const pendingWorkloads = records.filter(w => w.phase === 'Pending').length
   const projectCount = Object.keys(projectQuota).length
@@ -146,14 +138,14 @@ export default function RunaiMonitor() {
     <div className="summary-grid" style={{ marginBottom: 16 }}>
       <SummaryCard icon={Cpu}    color="blue"   label="Total GPUs"       value={totalGpus} />
       <SummaryCard icon={Zap}    color="green"  label="Ready-node GPUs"  value={readyGpus} />
-      <SummaryCard icon={Layers3} color="violet" label="Running workloads" value={runningWorkloads || null} />
-      <SummaryCard icon={Server} color="amber"  label="Pending workloads" value={pendingWorkloads || null} />
+      <SummaryCard icon={Layers3} color="violet" label="Running workloads" value={workloads.data ? runningWorkloads : null} />
+      <SummaryCard icon={Server} color="amber"  label="Pending workloads" value={workloads.data ? pendingWorkloads : null} />
     </div>
 
     {/* Charts row */}
     <div className="overview-grid" style={{ marginBottom: 16 }}>
       <Utilization series={sections?.clusterUtilization?.GPU_UTILIZATION} loading={metrics.isPending} />
-      <WorkloadChart phases={records.map(w => w.phase)} loading={workloads.isPending} />
+      <WorkloadChart phases={workloads.data?.workloads.map(w => w.phase)} loading={workloads.isPending} />
     </div>
 
     {/* Workloads table */}
@@ -239,22 +231,11 @@ export default function RunaiMonitor() {
       </div>
       <Table
         title="Project GPU quota"
-        headers={['Project', 'Department', 'GPU quota', 'Allocated GPUs', 'Avg GPU util (1h)', 'Avg GPU mem util (1h)']}
+        headers={['Project', 'Department', 'GPU quota', 'Allocated GPUs']}
         rows={Object.entries(projectQuota).map(([project, q]) => {
-          const quota = q.gpuQuota ?? null
-          const alloc = latest(q.ALLOCATED_GPUS)
-          const util = latest(q.GPU_UTILIZATION)
-          const memUtil = latest(q.GPU_MEMORY_UTILIZATION)
           return {
             key: project,
-            cells: [
-              project,
-              q.department ?? '—',
-              quota,
-              alloc,
-              util != null ? (util * 100).toFixed(1) + '%' : null,
-              memUtil != null ? (memUtil * 100).toFixed(1) + '%' : null,
-            ],
+            cells: [project, q.department ?? '—', q.error ?? <ProjectValue key="GPU_QUOTA" row={q} metric="GPU_QUOTA" />, <ProjectValue key="GPU_ALLOCATION" row={q} metric="GPU_ALLOCATION" />],
           }
         })}
       />

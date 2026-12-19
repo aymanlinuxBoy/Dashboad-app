@@ -201,7 +201,11 @@ export default function PromQL() {
     }),
   })
 
-  const choices = sources.data?.sources ?? []
+  const choices = [
+    ...(sources.data?.sources ?? []),
+    { id: 'cluster-downstream', name: 'Downstream · Prometheus' },
+    { id: 'cluster-upstream', name: 'Upstream · Prometheus' },
+  ]
   const chosen = choices.find(s => s.id === sourceId) ?? choices[0] ?? null
   const runnable = chosen !== null && expr.trim().length > 0
 
@@ -246,12 +250,11 @@ export default function PromQL() {
   const shownTitle = title.trim() || (data ? data.expr : 'PromQL widget')
   return <section className="panel">
     <h2>PromQL widget</h2>
-    <p className="muted">Run a PromQL range query against a registered data source and show the result as a chart, tiles,
+    <p className="muted">Run a PromQL range query against either cluster or a registered data source and show the result as a chart, tiles,
       a bar chart, a gauge or a table. Everyone who can open the dashboard can run queries for now.</p>
 
     {sources.isPending && <p role="status">Loading data sources…</p>}
     {sources.isError && <p className="error" role="alert">{sources.error.message}</p>}
-    {sources.data && choices.length === 0 && <p className="muted">No data source yet. Add one in the Data sources tab.</p>}
 
     {chosen && <form onSubmit={run} className="promql-form">
       <div className="controls">

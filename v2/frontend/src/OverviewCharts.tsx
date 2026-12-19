@@ -1,4 +1,6 @@
 import { useId, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { sendJson, type QueryResult } from './api'
 import { Clock3, Server } from 'lucide-react'
 import type { NodeInfo } from './snapshot'
 
@@ -10,7 +12,31 @@ function time(t: string | number | undefined) {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hour12:false})
 }
 
-export function Utilization({ series = [], loading }: { series?: Series; loading: boolean }) {
+export type ProjectQuota = {
+  GPU_QUOTA?: Series
+  GPU_ALLOCATION?: Series
+  current?: { GPU_QUOTA?: number; GPU_ALLOCATION?: number }
+  department?: string | null
+  error?: string
+}
+
+export function ProjectValue({ row, metric }: { row?: ProjectQuota; metric: 'GPU_QUOTA' | 'GPU_ALLOCATION' }) {
+  const latest = row?.[metric]?.findLast(p => p.v != null)?.v
+  if (latest != null) return latest
+  const current = row?.current?.[metric]
+  return current == null ? '—' : <span>{current} <small className="muted">Kubernetes</small></span>
+}
+
+export function Utilization({ series: history = [], loading }: { series?: Series; loading: boolean }) {
+  const fallback = !loading && !history.some(p => p.v != null)
+  const dcgm = useQuery({
+    queryKey: ['dcgm-history', 'downstream'],
+    enabled: fallback,
+    queryFn: () => sendJson<QueryResult>('POST', '/api/query', {
+      datasource: 'cluster-downstream', expr: 'avg(DCGM_FI_DEV_GPU_UTIL)', minutes: 60, step: 300,
+    }),
+  })
+  const series: Series = fallback ? (dcgm.data?.series[0]?.points ?? []).map(([t, v]) => ({ t, v })) : history
   const [hover, setHover] = useState<number | null>(null)
   const id = useId()
   const last = series.findLastIndex(p => p.v != null)
@@ -33,7 +59,9 @@ export function Utilization({ series = [], loading }: { series?: Series; loading
   const ticks = series.map((_,i) => i).filter(i => i % Math.ceil(series.length/6) === 0 && i < series.length-1)
   return <section className="surface utilization">
     <div className="panel-heading"><h3>GPU utilization</h3><span className="time-range"><Clock3 size={14}/>Last hour</span></div>
-    {last < 0 ? <p className="empty">{loading ? 'Loading utilization…' : 'No utilization samples for this hour.'}</p> :
+    {fallback && <small className="muted">Run:ai history unavailable · Downstream DCGM device average</small>}
+    {fallback && dcgm.isError && <p role="alert">{dcgm.error.message}</p>}
+    {last < 0 ? <p className="empty">{loading || (fallback && dcgm.isPending) ? 'Loading utilization…' : 'No utilization samples for this hour.'}</p> :
       <><div className="reading"><b>{current?.v == null ? '—' : Number(current.v.toFixed(1))+'%'}</b>
         <span>{hover == null ? 'Latest sample' : 'Sample'} {time(current?.t)}</span></div>
         <div className="plot" onPointerMove={e => {

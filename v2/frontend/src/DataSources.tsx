@@ -37,6 +37,8 @@ export default function DataSources() {
 
   return <section className="panel">
     <h2>Data sources</h2>
+    <p>The PromQL tab can query each cluster’s Prometheus directly through Kubernetes.</p>
+    <h3>Additional sources</h3>
     <p className="muted">Prometheus-compatible HTTP APIs inside the cluster, such as Prometheus or Thanos Query. The dashboard
       sends read-only range queries to them. Only addresses ending in <code>.monitoring.svc</code> are accepted. Use the
       base address only, for example <code>http://kube-prometheus-stack-prometheus.monitoring.svc:9090</code>.
@@ -44,7 +46,7 @@ export default function DataSources() {
 
     {list.isPending && <p role="status">Loading data sources…</p>}
     {list.isError && <p className="error" role="alert">{list.error.message}</p>}
-    {list.data && sources.length === 0 && <p className="muted">No data sources yet. Add one below.</p>}
+    {list.data && sources.length === 0 && <p className="muted">No additional sources configured.</p>}
 
     {sources.length > 0 && <div className="table-wrap"><table>
       <thead><tr><th>Name</th><th>URL</th><th></th></tr></thead>

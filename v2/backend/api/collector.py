@@ -113,9 +113,9 @@ def build_jobs(state, log_prewarm_seconds=0.0):
                 lambda v=view, k=kube: k.workloads_health(state.dash_config.namespaces(v),
                                                           state.dash_config.thresholds())),  # cache 30 s
             Job(view + '-storage', 55, kube.storage),                               # cache 60 s
-            Job(view + '-availability-vm', 55, lambda k=kube: k.availability(35, 'vm')),           # cache 60 s
+            Job(view + '-availability-vm', 55, lambda k=kube: k.availability(30, 'vm')),           # cache 60 s
             Job(view + '-availability-kubernetes', 55,
-                lambda k=kube: k.availability(35, 'kubernetes')),                   # cache 60 s
+                lambda k=kube: k.availability(30, 'kubernetes')),                   # cache 60 s
             Job(view + '-namespaces', 240, kube.namespace_names),                   # cache 300 s
         ]
         if log_prewarm_seconds and log_prewarm_seconds > 0:
