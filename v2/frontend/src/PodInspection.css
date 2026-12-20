@@ -1,0 +1,42 @@
+.pi-dialog { padding:0; width:min(960px,95vw); max-height:90dvh; overscroll-behavior:contain }
+.pi-dialog > header { position:sticky; top:0; z-index:2; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--border) }
+.pi-dialog > header h2 { font-size:16px; margin:0 }
+.pi-dialog .panel.logs { border:0; box-shadow:none; margin:0 }
+.pi { container-type:inline-size; min-width:0; overflow-wrap:anywhere; font-size:13px }
+.rb-detail .pi { padding:12px 15px }
+.pi :is(.pi-identity,.pi-identity > div,.pi-box header,.pi-line) { display:flex; align-items:center; gap:8px; flex-wrap:wrap; justify-content:space-between }
+.pi-identity > div { font-size:16px; min-width:0 }
+.pi-identity svg { color:var(--accent) }
+.pi .pi-meta,.pi small { display:block; color:var(--muted); font-size:12px; font-weight:440 }
+.pi .pi-meta { margin:6px 0 14px }
+.pi .pod-tabs { flex-wrap:wrap; gap:2px }
+.pi .pod-tabs button { flex:1 1 auto; font-size:13px; padding:9px 7px; transition:none }
+.pi h3 { font-size:15px; margin:18px 0 9px }
+.pi-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr)); gap:12px 18px; padding-block:9px }
+.pi-fields > div { min-width:0 }
+.pi-fields > div > span { color:var(--muted); font-size:12px; display:block; margin-bottom:3px }
+.pi-box { padding:14px; margin-top:10px; background:var(--bg); border:1px solid var(--border); border-radius:10px; min-width:0 }
+.pi-box header { margin-bottom:7px }
+.pi-box small { margin-top:4px }
+.pi-box code { color:var(--accent); font-size:13px }
+.pi-line { border-top:1px solid var(--border); padding:9px 0 }
+.pi-line > div { flex:1; min-width:min(100%,130px) }
+.pi [aria-label="Filter environment"] { width:min(100%,420px) }
+.pi-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr)); gap:10px }
+.pi-charts svg { display:block; width:100%; color:var(--accent) }
+.pi-charts .pi-box:nth-child(even) svg { color:var(--ok) }
+.pi :is(th,td) { padding:8px 10px }
+.rb-detail .pi .pod-events { padding:0 }
+.rb-owned { padding:12px 16px 16px; border-bottom:1px solid var(--border) }
+.rb-owned input { width:100%; margin-block:6px }
+.rb-owned-list { max-height:40dvh; overflow:auto; scrollbar-width:thin }
+.rb-owned header,.rb-owned-pod > span { display:flex; align-items:center; gap:7px; flex-wrap:wrap; justify-content:space-between }
+.rb-owned .rb-owned-pod { display:grid; text-align:left; width:100%; justify-items:start; justify-content:stretch; margin-top:7px; background:var(--bg); padding:10px; gap:6px; font-size:12px }
+.rb-owned .rb-owned-pod > strong { color:var(--accent); min-width:0 }
+.rb-owned .rb-owned-pod small { white-space:normal; min-width:0 }
+.rb-owned .rb-owned-pod:hover { background:var(--active) }
+@container (max-width:500px) {
+  .pi .pod-tabs button { flex:1 1 30% }
+  .pi .pi-box { padding:10px }
+  .pi .pi-box header { font-size:12px }
+}

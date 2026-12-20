@@ -6,18 +6,38 @@ enter a namespace manually and choose **Apply**. Cluster-scoped
 types ignore this filter. Switch to **Workload health** to check only configured namespaces in the same cluster.
 Select a workload name to inspect it in **Browse**, or use the arrow to expand its pods.
 
-The browser reads one collection at a time through `/api/resources`, follows Kubernetes
+The browser reads collections through `/api/resources`, follows Kubernetes
 pagination and refreshes visible results every 30 seconds.
 The server caches discovery for five minutes per cluster. Access follows the dashboard kubeconfig's list permissions.
 The detail pane shows selected monitoring fields and conditions where available. A dash means
 there is no recognized status. Collection responses omit raw manifests and annotations. Select a pod to inspect its details or open **Pod logs**.
+
+## Inspecting Deployments and pods
+
+Choose **Browse → Deployments** and select a Deployment. The **Pods** section follows
+controller UIDs from the Deployment through its ReplicaSets to their pods, including
+both revisions during a rollout. This requires list access to ReplicaSets and pods
+in the namespace. Select a child pod to inspect it. Closing the dialog returns to
+the selected Deployment.
+
+Select a pod name in **Cluster → Pods** or choose **Expand** in the resource browser.
+The inspector reads the current pod through `/api/pod-inspect`. **Details** shows
+identity, labels, conditions, readiness, restarts and previous exits. **Spec** includes
+scheduling, mounts, ports, probes, requests and limits. **Environment** searches
+variable names and references per container. Literal values are masked, and references
+to Secrets and ConfigMaps are never resolved.
+
+**Metrics** shows the last 30 minutes of Prometheus CPU, working set memory and
+network traffic for the pod name and namespace, starting no earlier than pod creation.
+CPU and network rates use two-minute windows. Current per-container usage comes
+from the Kubernetes Metrics API. Missing series and provider errors are shown separately.
 
 ## Reviewing pod events
 
 Select a pod in **Browse → Pods** and choose **Events** in the detail pane. You can also use **Events**
 beside **Logs** in the **Cluster → Pods** table or switch from **Logs** to **Events** on an open pod.
 The dashboard reads up to 20 recent Kubernetes events from the selected cluster and namespace through
-`/api/pod`. This requires permission to get the pod and list events in its namespace. Loki is not required.
+`/api/pod-inspect?section=events`, filtered by pod UID. This requires permission to get the pod and list events in its namespace. Loki is not required.
 Use **Warnings only** to filter the displayed events. The view refreshes every 30 seconds and on demand.
 
 ## Reviewing YAML

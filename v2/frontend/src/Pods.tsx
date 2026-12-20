@@ -48,7 +48,7 @@ export default function Pods({ onPod }: { onPod: OpenPod }) {
           <td>{p.restarts}</td><td>{p.node || '—'}</td>
           <td><div className="pod-actions">
             <button onClick={() => onPod(p.namespace,p.name,cluster,'events')}><Activity size={14}/>Events</button>
-            <button onClick={() => onPod(p.namespace,p.name,cluster)}><ScrollText size={14}/>Logs</button>
+            <button onClick={() => onPod(p.namespace,p.name,cluster,'logs')}><ScrollText size={14}/>Logs</button>
           </div></td>
         </tr>)}
         {!filtered.length && <tr><td colSpan={6}>No pods match this selection.</td></tr>}

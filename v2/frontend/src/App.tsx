@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getJson, postJson, SIGNED_OUT_EVENT, type Cluster } from './api'
 import Login from './Login'
 import { closeTerminalSession } from './terminalSession'
@@ -10,15 +10,29 @@ import { useSavedQueries } from './savedQueries'
 import { loadCustomTabs, newTabId, saveCustomTabs, type CustomTab } from './customTabs'
 
 import type { PodView } from './snapshot'
+import { X } from 'lucide-react'
 import { Workspace } from './Workspace'
 
-type Pod = { cluster: Cluster; namespace: string; pod: string; view: PodView } | null
+type Pod = { cluster: Cluster; namespace: string; pod: string; view: PodView; uid?: string }
+
+function PodDialog({ pod, close }: { pod: Pod; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
+  }, [])
+  return <dialog ref={ref} className="pi-dialog" aria-label="Pod details" onCancel={close}>
+    <header><h2>Pod details</h2><button className="icon" aria-label="Close pod details" onClick={close}><X size={18}/></button></header>
+    <Logs initialPod={pod}/>
+  </dialog>
+}
 
 function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => void }) {
   const [customTabs, setCustomTabs] = useState<CustomTab[]>(() => loadCustomTabs())
   const [tab, setTab] = useState<string>('overview')
   const [editing, setEditing] = useState<string | null>(null) // 'new', or the id of the tab being edited
-  const [pod, setPod] = useState<Pod>(null)
+  const [pod, setPod] = useState<Pod | null>(null)
   const savedQueries = useSavedQueries()
   const queries = savedQueries.data ?? []
 
@@ -27,11 +41,9 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
 
   const current = customTabs.find(t => t.id === tab) ?? null
 
-  // Opening a pod from Overview or from a custom tab goes to the built-in Logs tab with that pod.
-  function openPod(namespace: string, name: string, cluster: Cluster = 'downstream', view: PodView = 'logs') {
-    setPod({ cluster, namespace, pod: name, view })
+  function openPod(namespace: string, name: string, cluster: Cluster = 'downstream', view: PodView = 'details', uid?: string) {
+    setPod({ cluster, namespace, pod: name, view, uid })
     setEditing(null)
-    setTab('logs')
   }
 
   function selectTab(id: string) {
@@ -83,10 +95,9 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
           })}
         </div>
       ) : (
-        isPanelId(tab) && (tab === 'logs'
-          ? <Logs key={pod ? pod.cluster + '/' + pod.namespace + '/' + pod.pod + '/' + pod.view : 'logs'} initialPod={pod} />
-          : PANELS[tab].render(openPod))
+        isPanelId(tab) && PANELS[tab].render(openPod)
       )}
+      {pod && <PodDialog pod={pod} close={() => setPod(null)}/>}
     </Workspace>
   )
 }

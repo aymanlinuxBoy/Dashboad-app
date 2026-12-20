@@ -1,58 +1,30 @@
 import { useId, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Box, Boxes, List, RefreshCw, ScrollText, Server } from 'lucide-react'
-import { getJson, type Cluster } from './api'
+import { Box, FileCode2, RefreshCw } from 'lucide-react'
+import { inspect, type PodTarget } from './podClient'
+import { Overview, Environment, Specification, PodMetrics, type Inspection } from './PodInspection'
+import type { PodView } from './snapshot'
+import ResourceYaml from './ResourceYaml'
 
-type PodTarget = { cluster: Cluster; namespace: string; pod: string; uid?: string }
-type PodDetail = {
-  node: string | null; phase: string; restarts: number
-  containers: { name: string; state: string; reason?: string; ready: boolean; restarts: number }[]
+type Events = {
   updatedAt: string
-  eventsError: string | null
   events: {
     last: string | null; reason: string | null; message: string | null
     type: string | null; count: number
   }[]
 }
 
-function restarts(count: number) {
-  return count + (count === 1 ? ' restart' : ' restarts')
-}
-
-function PodInfo({ target, data }: { target: PodTarget; data?: PodDetail }) {
-  const { cluster, namespace, pod } = target
-  return <section className="pod-info">
-    <div className="panel-heading"><h3><Box size={17}/>{pod}</h3>
-      {data && <span className={'status '+(data.phase === 'Running' ? 'healthy' : data.phase === 'Failed' ? 'critical' : 'info')}>{data.phase}</span>}
-    </div>
-    <div className="pod-meta"><span><Boxes size={15}/>{cluster} / {namespace}</span>
-      {data && <><span><Server size={15}/>{data.node || 'Unscheduled'}</span>
-        <span>{restarts(data.restarts)}</span></>}</div>
-    {data?.containers.map(c => <div className="container-line" key={c.name}>
-      <strong>{c.name}</strong><span className={'status '+(c.ready ? 'healthy' : 'warn')}>{c.ready ? 'Ready' : 'Not ready'}</span>
-      <span>{c.state}{c.reason && ' · '+c.reason}</span><span>{restarts(c.restarts)}</span>
-    </div>)}
-  </section>
-}
-
-function usePodDetail({ cluster, namespace, pod, uid }: PodTarget, enabled: boolean) {
-  return useQuery({
-    queryKey: ['pod', cluster, namespace, pod, uid],
-    queryFn: () => getJson<PodDetail>('/api/pod', { cluster, namespace, name: pod }),
-    enabled,
-  })
-}
-
-function PodEvents({ query }: { query: ReturnType<typeof usePodDetail> }) {
+function PodEvents({ target }: { target: PodTarget }) {
+  const query = useQuery({ queryKey: ['pod-events', target], queryFn: () => inspect<Events>(target, 'events'), retry: false })
   const [warningsOnly, setWarningsOnly] = useState(false)
   const data = query.data
   const events = data?.events ?? []
   const warnings = events.filter(e => e.type === 'Warning')
   const visible = warningsOnly ? warnings : events
-  const error = query.error?.message || data?.eventsError
+  const error = query.error?.message
   return <div className="pod-events">
     <div className="pod-events-toolbar">
-      <span>{data && !data.eventsError ? 'Updated ' + new Date(data.updatedAt).toLocaleTimeString() : 'Pod events'}</span>
+      <span>{data ? 'Updated ' + new Date(data.updatedAt).toLocaleTimeString() : 'Pod events'}</span>
       <button disabled={query.isFetching} onClick={() => query.refetch()} aria-label="Refresh pod events">
         <RefreshCw size={14} className={query.isFetching ? 'spin' : ''} />Refresh
       </button>
@@ -79,37 +51,50 @@ function PodEvents({ query }: { query: ReturnType<typeof usePodDetail> }) {
   </div>
 }
 
-export default function PodTabs({ target, primary, eventsOpen, onChange, children }: {
-  target: PodTarget; primary: 'Details' | 'Logs'; eventsOpen: boolean
-  onChange: (eventsOpen: boolean) => void; children: ReactNode
+const labels: Record<PodView, string> = { details: 'Details', metrics: 'Metrics', spec: 'Spec', environment: 'Environment', events: 'Events', logs: 'Logs' }
+
+export default function PodTabs({ target, view, onChange, children }: {
+  target: PodTarget; view: PodView; onChange: (view: PodView) => void; children?: ReactNode
 }) {
   const id = useId()
-  const query = usePodDetail(target, primary === 'Logs' || eventsOpen)
-  const tabs = [primary, 'Events']
-  return <>
-    {primary === 'Logs' && <PodInfo target={target} data={query.data} />}
+  const [yaml, setYaml] = useState(false)
+  const query = useQuery({ queryKey: ['pod-inspect', target], queryFn: () => inspect<Inspection>(target, 'details'), retry: false })
+  const tabs = (Object.keys(labels) as PodView[]).filter(v => children || v !== 'logs')
+  const data = query.isError ? undefined : query.data
+  const current = { ...target, uid: data?.uid ?? target.uid }
+  return <div className="pi">
+    {children && <div className="pi-identity">
+      <div><Box size={18}/><strong>{target.pod}</strong>
+        {data && <span className={'status '+(data.status === 'Running' ? 'healthy' : data.status === 'Failed' ? 'critical' : 'info')}>{data.status}</span>}
+      </div>
+      <button onClick={() => setYaml(true)}><FileCode2 size={15}/>View YAML</button>
+    </div>}
+    <div className="pi-meta">{target.cluster} / {target.namespace}
+      {data && <> · {data.node || 'Unscheduled'} · {data.ready} ready · {data.containers.reduce((n,c) => n+(c.restarts ?? 0),0)} restarts</>}
+    </div>
     <div className="pod-tabs" role="tablist" aria-label="Pod views">
-      {tabs.map((label, i) => {
-        const active = eventsOpen === (i === 1)
-        const Icon = i === 1 ? Activity : primary === 'Logs' ? ScrollText : List
-        return <button key={label} role="tab" id={id + '-tab-' + i} aria-selected={active}
-          aria-controls={id + '-panel-' + i} tabIndex={active ? 0 : -1}
-          onClick={() => onChange(i === 1)} onKeyDown={e => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
-            e.preventDefault()
-            const next = e.key === 'Home' ? 0 : e.key === 'End' ? 1 : 1 - i
-            document.getElementById(id + '-tab-' + next)?.focus()
-            onChange(next === 1)
-          }}><Icon size={15} />{label}</button>
-      })}
+      {tabs.map((tab, i) => <button key={tab} role="tab" id={id+'-'+tab} aria-selected={view === tab}
+        aria-controls={id+'-panel'} tabIndex={view === tab ? 0 : -1}
+        onClick={() => onChange(tab)} onKeyDown={e => {
+          if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return
+          e.preventDefault()
+          const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length-1 :
+            (i + (e.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length
+          document.getElementById(id+'-'+tabs[next])?.focus()
+          onChange(tabs[next])
+        }}>{labels[tab]}</button>)}
     </div>
-    <div role="tabpanel" tabIndex={0} hidden={eventsOpen} id={id + '-panel-0'} aria-labelledby={id + '-tab-0'}>
-      {!eventsOpen && primary === 'Logs' && query.isPending && <p role="status">Loading pod details…</p>}
-      {!eventsOpen && primary === 'Logs' && query.isError && <p role="alert">{query.error.message}</p>}
-      {!eventsOpen && children}
+    <div role="tabpanel" tabIndex={0} id={id+'-panel'} aria-labelledby={id+'-'+view}>
+      {query.isPending && <p role="status">Loading pod details…</p>}
+      {query.error && <p role="alert">{query.error.message} <button onClick={() => query.refetch()}>Retry</button></p>}
+      {view === 'logs' && children}
+      {data && view === 'events' && <PodEvents target={current}/>}
+      {data && view === 'details' && <Overview data={data}/>}
+      {data && view === 'spec' && <Specification data={data}/>}
+      {data && view === 'environment' && <Environment data={data}/>}
+      {data && view === 'metrics' && <PodMetrics target={current} data={data}/>}
     </div>
-    <div role="tabpanel" tabIndex={0} hidden={!eventsOpen} id={id + '-panel-1'} aria-labelledby={id + '-tab-1'}>
-      {eventsOpen && <PodEvents query={query} />}
-    </div>
-  </>
+    {yaml && <ResourceYaml target={{ cluster: target.cluster, namespace: target.namespace,
+      resource: 'pods', kind: 'Pod', name: target.pod, uid: current.uid || '' }} close={() => setYaml(false)}/>}
+  </div>
 }

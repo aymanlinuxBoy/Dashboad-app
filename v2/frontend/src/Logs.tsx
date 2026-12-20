@@ -36,19 +36,19 @@ function Insights({ params }: { params: Record<string, string> }) {
   </section>
 }
 
-export default function Logs({ initialPod }: { initialPod?: {namespace: string; pod: string; cluster: Cluster; view: PodView} | null }) {
+export default function Logs({ initialPod }: { initialPod?: {namespace: string; pod: string; cluster: Cluster; view: PodView; uid?: string} | null }) {
   const [cluster, setCluster] = useState<Cluster>(initialPod?.cluster ?? 'downstream')
   const [namespace, setNamespace] = useState(initialPod?.namespace ?? '__all__')
   const [selected, setSelected] = useState<Pick<PodCount, 'namespace' | 'pod'> | null>(initialPod ?? null)
-  const [eventsOpen, setEventsOpen] = useState(initialPod?.view === 'events')
+  const [view, setView] = useState<PodView>(initialPod?.view ?? 'logs')
   const [minutes, setMinutes] = useState('5')
   const [draft, setDraft] = useState('')
   const [q, setQ] = useState('')
-  const namespaces = useQuery({ queryKey: ['namespaces', cluster], enabled: !eventsOpen,
+  const namespaces = useQuery({ queryKey: ['namespaces', cluster], enabled: !initialPod && view === 'logs',
     queryFn: () => getJson<NamespaceResponse>('/api/namespaces', { cluster }) })
   const ns = selected?.namespace ?? namespace
   const params = { cluster, namespace: ns, exact: ns === '__all__' ? '0' : '1', q }
-  const logs = useQuery({ queryKey: ['logs', params, minutes, selected?.pod], retry: false, staleTime: 20_000, enabled: !eventsOpen,
+  const logs = useQuery({ queryKey: ['logs', params, minutes, selected?.pod], retry: false, staleTime: 20_000, enabled: view === 'logs',
     queryFn: () => getJson<LogResult>('/api/logs', { ...params, minutes, limit: selected || ns === '__all__' ? '300' : '1000',
       ...(selected ? { pod: selected.pod } : {}) }) })
   const data = logs.data
@@ -68,13 +68,14 @@ export default function Logs({ initialPod }: { initialPod?: {namespace: string; 
       if (draft.trim() !== q) setQ(draft.trim())
       else if (!logs.isFetching) void logs.refetch()
     }}>
-      <label>Cluster <select value={cluster} onChange={e => { setSelected(null); setNamespace('__all__'); setCluster(e.target.value as Cluster) }}>
+      {!initialPod && <><label>Cluster <select value={cluster} onChange={e => { setSelected(null); setNamespace('__all__'); setCluster(e.target.value as Cluster) }}>
         <option value="downstream">GPU cluster (downstream)</option><option value="upstream">Control plane (upstream)</option>
       </select></label>
       <label>Namespace <select value={ns} onChange={e => { setSelected(null); setNamespace(e.target.value) }}>
         <option value="__all__">All namespaces</option>
         {[...new Set([...(namespaces.data?.namespaces ?? []),ns])].filter(n => n !== '__all__').map(n => <option key={n}>{n}</option>)}
       </select></label>
+      </>}
       <label>Log window <select value={minutes} onChange={e => setMinutes(e.target.value)}>
         {[5, 15, 60].map(n => <option key={n} value={n}>Last {n} minutes</option>)}
       </select></label>
@@ -113,14 +114,14 @@ export default function Logs({ initialPod }: { initialPod?: {namespace: string; 
   </>
   return <section className="panel logs">
     {selected ? <>
-      <div className="panel-heading">
+      {!initialPod && <div className="panel-heading">
         <h2>Pod details</h2>
-        <button className="link" onClick={() => { setEventsOpen(false); setSelected(null) }}>
+        <button className="link" onClick={() => { setView('logs'); setSelected(null) }}>
           <ArrowLeft size={15}/>Back to pod list
         </button>
-      </div>
-      <PodTabs primary="Logs" target={{ cluster, namespace: selected.namespace, pod: selected.pod }}
-        eventsOpen={eventsOpen} onChange={setEventsOpen}>{logContent}</PodTabs>
+      </div>}
+      <PodTabs target={{ cluster, namespace: selected.namespace, pod: selected.pod, uid: initialPod?.uid }}
+        view={view} onChange={setView}>{logContent}</PodTabs>
     </> : <><h2>Logs</h2>{logContent}</>}
   </section>
 }

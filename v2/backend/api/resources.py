@@ -16,6 +16,9 @@ def resource_summary(resource, obj):
     result = dict(name=meta['name'], namespace=meta.get('namespace', ''),
                   uid=meta.get('uid'), created=meta.get('creationTimestamp'),
                   owners=[o['kind'] + '/' + o['name'] for o in meta.get('ownerReferences') or []])
+    if resource in ('pods', 'replicasets.apps'):
+        result['controllerUid'] = next((o.get('uid') for o in meta.get('ownerReferences') or []
+                                        if o.get('controller') is True), None)
     spec, status = obj.get('spec'), obj.get('status')
     spec = spec if isinstance(spec, dict) else {}
     status = status if isinstance(status, dict) else {}

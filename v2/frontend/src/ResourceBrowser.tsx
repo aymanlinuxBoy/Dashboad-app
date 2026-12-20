@@ -5,7 +5,8 @@ import {
   Folder, Layers, ListFilter, Network, RefreshCw, Search, Server, Settings2, Shield, type LucideIcon,
 } from 'lucide-react'
 import { getJson, type Cluster, type NamespaceResponse } from './api'
-import type { OpenPod } from './snapshot'
+import { deploymentPods } from './deploymentPods'
+import type { OpenPod, PodView } from './snapshot'
 import PodTabs from './PodTabs'
 import ResourceYaml, { type ManifestTarget } from './ResourceYaml'
 import './ResourceBrowser.css'
@@ -15,7 +16,7 @@ type Collection = { id: string; kind: string; plural: string; version: string; n
 type Catalog = { resources: Collection[]; partial: boolean }
 type Resource = {
   name: string; namespace: string; uid: string | null; created: string | null
-  status: string; ready?: string; owners: string[]; details: Record<string, string | number>
+  status: string; controllerUid?: string | null; ready?: string; owners: string[]; details: Record<string, string | number>
   conditions: { type?: string; status?: string; reason?: string; lastTransitionTime?: string }[]
 }
 type Page = { items: Resource[]; next: string }
@@ -95,10 +96,48 @@ function Status({ value }: { value: string }) {
   </span>
 }
 
-function Details({ item, type, open, yaml, cluster, eventsOpen, onChange }: {
-  item: Resource; type: Collection; open: () => void; yaml: () => void
-  cluster: Cluster; eventsOpen: boolean; onChange: (open: boolean) => void
+function useChildren(cluster: Cluster, namespace: string, resource: 'pods' | 'replicasets.apps') {
+  return useQuery({
+    queryKey: ['resources', cluster, resource, namespace],
+    queryFn: ({ signal }) => loadCollection(cluster, resource, namespace, signal),
+    retry: false,
+  })
+}
+
+function DeploymentPods({ item, cluster, onPod }: { item: Resource; cluster: Cluster; onPod: OpenPod }) {
+  const sets = useChildren(cluster, item.namespace, 'replicasets.apps')
+  const pods = useChildren(cluster, item.namespace, 'pods')
+  const children = deploymentPods(item, sets.data ?? [], pods.data ?? [])
+  const [filter, setFilter] = useState('')
+  const matches = children.filter(({ pod, owner }) =>
+    [pod.name, owner, pod.details.Node, pod.status].join(' ').toLowerCase().includes(filter.trim().toLowerCase()))
+  const error = sets.error || pods.error
+  return <section className="rb-owned" aria-label="Deployment pods">
+    <header><strong>Pods {pods.isSuccess && sets.isSuccess && item.uid && '· '+children.length}</strong>
+      <button className="icon" aria-label="Refresh deployment pods" disabled={sets.isFetching || pods.isFetching}
+        onClick={() => { void sets.refetch(); void pods.refetch() }}><RefreshCw size={14}/></button></header>
+    {error ? <p role="alert">Unable to list {sets.error ? 'ReplicaSets' : 'pods'}. {error.message}</p>
+      : !item.uid ? <p>Deployment UID unavailable.</p>
+      : sets.isPending || pods.isPending ? <p role="status">Loading pods…</p>
+      : !children.length ? <p>{item.details.Desired === 0 ? 'Scaled to zero replicas.' : 'No pods owned by this Deployment.'}</p>
+      : <>
+        {(children.length > 5 || filter) && <input type="search" value={filter} aria-label="Filter deployment pods"
+          placeholder="Pod, node, ReplicaSet or status…" onChange={e => setFilter(e.target.value)}/>}
+        {!matches.length && <p>No matching pods.</p>}
+        <div className="rb-owned-list">{matches.map(({ pod, owner }) => <button className="rb-owned-pod" key={key(pod)}
+          onClick={() => onPod(pod.namespace, pod.name, cluster, 'details', pod.uid ?? undefined)}>
+          <strong>{pod.name}</strong>
+          <span><Status value={pod.status}/>{pod.ready} ready · {pod.details.Restarts} restarts · {age(pod.created)}</span>
+          <small>{pod.details.Node ?? 'Unscheduled'} · ReplicaSet {owner}</small>
+        </button>)}</div>
+      </>}
+  </section>
+}
+
+function Details({ item, type, onPod, yaml, cluster }: {
+  item: Resource; type: Collection; onPod: OpenPod; yaml: () => void; cluster: Cluster
 }) {
+  const [view, setView] = useState<PodView>('details')
   const fields = {
     Namespace: item.namespace,
     Created: item.created && new Date(item.created).toLocaleString(),
@@ -128,12 +167,15 @@ function Details({ item, type, open, yaml, cluster, eventsOpen, onChange }: {
       </div>
       <div className="rb-actions">
         <button className="rb-view-yaml" onClick={yaml}><FileCode2 size={15} />View YAML</button>
-        {type.id === 'pods' && <button onClick={open} title="Pod details and logs"><AlignLeft size={15} />Pod logs</button>}
+        {type.id === 'pods' && <button onClick={() => onPod(item.namespace, item.name, cluster, 'logs', item.uid ?? undefined)}>
+          <AlignLeft size={15}/>Pod logs</button>}
+        {type.id === 'pods' && <button onClick={() => onPod(item.namespace, item.name, cluster, view, item.uid ?? undefined)}>Expand</button>}
       </div>
     </div>
+    {type.id === 'deployments.apps' && <DeploymentPods item={item} cluster={cluster} onPod={onPod}/>}
     {type.id === 'pods'
-      ? <PodTabs primary="Details" target={{ cluster, namespace: item.namespace, pod: item.name, uid: item.uid ?? undefined }}
-          eventsOpen={eventsOpen} onChange={onChange}>{details}</PodTabs>
+      ? <PodTabs target={{ cluster, namespace: item.namespace, pod: item.name, uid: item.uid ?? undefined }}
+          view={view} onChange={setView}/>
       : details}
   </>
 }
@@ -149,7 +191,6 @@ export default function ResourceBrowser({ cluster, onPod, target }: {
   const [filter, setFilter] = useState(target?.name ?? '')
   const [sort, setSort] = useState<SortField>('name')
   const [selected, setSelected] = useState('')
-  const [eventsOpen, setEventsOpen] = useState(false)
   const [manifest, setManifest] = useState<ManifestTarget | null>(null)
   const listId = useId()
   const detail = useRef<HTMLElement>(null)
@@ -206,7 +247,6 @@ export default function ResourceBrowser({ cluster, onPod, target }: {
 
   function selectResource(t: Collection) {
     setResource(t.id)
-    setEventsOpen(false)
     setSelected('')
     setFilter('')
     setMenuOpen(false)
@@ -305,10 +345,9 @@ export default function ResourceBrowser({ cluster, onPod, target }: {
           <ArrowLeft size={14} />Back to list
         </button>
         <div className="rb-scroll" key={chosen && key(chosen)}>
-          {chosen ? <Details item={chosen} type={current} cluster={cluster} eventsOpen={eventsOpen} onChange={setEventsOpen}
+          {chosen ? <Details item={chosen} type={current} cluster={cluster} onPod={onPod}
             yaml={() => setManifest({ cluster, resource: current.id, kind: current.kind,
-              namespace: chosen.namespace, name: chosen.name, uid: chosen.uid ?? '' })}
-            open={() => onPod(chosen.namespace, chosen.name, cluster)} />
+              namespace: chosen.namespace, name: chosen.name, uid: chosen.uid ?? '' })} />
             : <div className="rb-empty"><Box size={24} />{fromHealth && rows.isSuccess
               ? 'This workload is no longer in the list.' : 'Select a resource to inspect it.'}</div>}
         </div>

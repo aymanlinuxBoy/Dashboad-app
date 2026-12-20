@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { getJson, type Cluster } from './api'
 
-export type PodView = 'logs' | 'events'
-export type OpenPod = (namespace: string, pod: string, cluster?: Cluster, view?: PodView) => void
+export type PodView = 'details' | 'metrics' | 'spec' | 'environment' | 'logs' | 'events'
+export type OpenPod = (namespace: string, pod: string, cluster?: Cluster, view?: PodView, uid?: string) => void
 export type NodeInfo = {
   name: string; roles: string[]; ready: boolean; readyCondition?: string
   cpuPct: number | null; memPct: number | null; pods: number; maxPods: number

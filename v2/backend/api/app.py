@@ -29,6 +29,7 @@ from api.loki import LogUnavailable, SMALL_SAMPLE
 from api.terminal import MAX_COMMAND, run as run_command
 from api import auth as auth_module
 from api import kubectl_session, pod_shell
+from api import pod_inspection
 
 # Until the React build replaces it, the root serves the existing page from the repository root.
 LEGACY_PAGE = REPO_ROOT / 'index.html'
@@ -269,6 +270,20 @@ def create_app(state):
             return _error(502, str(e))
         except Exception:
             return _error(502, 'Pod details unavailable. Check kubectl access and that the pod exists.')
+
+    @app.get('/api/pod-inspect')
+    def inspect_pod(namespace: str, name: str, cluster: str = '', uid: str = '', section: str = 'details'):
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        try:
+            return _json(200, pod_inspection.inspect(state.kube_views[view], namespace, name, uid, section))
+        except ValueError:
+            return _error(400, 'Invalid pod, namespace or section.')
+        except KubeError as e:
+            return _error(502, str(e))
+        except Exception:
+            return _error(502, 'Pod inspection unavailable. Check access and pod identity.')
 
     @app.post('/api/terminal')
     def terminal(body: CommandIn):
