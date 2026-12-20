@@ -25,6 +25,7 @@ from api.network import build_network
 from api.resources import resource_yaml, resources as list_resources
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
 from api.legacy import REPO_ROOT, app_v2
+from api.loki import LogUnavailable, SMALL_SAMPLE
 from api.terminal import MAX_COMMAND, run as run_command
 from api import auth as auth_module
 from api import kubectl_session, pod_shell
@@ -126,16 +127,26 @@ def _log_query(state, kind, namespace, q, exact, limit, cluster, pod, minutes=60
         if pod_name and all_ns:
             return _error(400, 'Choose a namespace to view one pod.')
         loki_cluster = state.loki_cluster[view]
-        if kind == 'logs':
-            # Same parameters, same answer, for log_ttl seconds: repeated views and the
-            # 30-second auto-refresh reuse one Loki query. Errors are not cached.
-            key = logs_cache_key(view, loki_cluster, None if all_ns else ns_prefix, text, exact_flag, limit_n, pod_name, minutes)
-            data = state.log_cache.get_or_compute(key, state.log_ttl, lambda: state.loki.query(
-                None if all_ns else ns_prefix, text, limit=limit_n, exact=exact_flag,
+        scope = None if all_ns else ns_prefix
+
+        def fetch(size):
+            if kind == 'insights':
+                return state.insights.report(view, loki_cluster, scope, text, exact_flag, size)
+            key = logs_cache_key(view, loki_cluster, scope, text, exact_flag, size, pod_name, minutes)
+            return state.log_cache.get_or_compute(key, state.log_ttl, lambda: state.loki.query(
+                scope, text, limit=size, exact=exact_flag,
                 pod=pod_name, cluster=loki_cluster, minutes=minutes))
-            return _json(200, data)
-        return _json(200, state.insights.report(view, loki_cluster, None if all_ns else ns_prefix,
-                                                text, exact_flag, limit_n))
+
+        try:
+            return _json(200, fetch(limit_n))
+        except LogUnavailable:
+            if limit_n <= SMALL_SAMPLE:
+                raise
+            # Do not mutate the cached sample or store it under the full-size key.
+            data = fetch(SMALL_SAMPLE)
+            return _json(200, {**data, 'warning': (
+                f'Loki could not return the full sample. Results use up to {SMALL_SAMPLE} recent lines '
+                'before filtering. Retry for the full sample.')})
     except ValueError:
         return _error(400, 'Namespace must be lowercase letters, digits and dashes.')
     except KubeError as e:

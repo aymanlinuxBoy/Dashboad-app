@@ -196,6 +196,7 @@ meter { accent-color:var(--accent); max-width:100% }
 .alert-group summary { color:var(--accent); font-size:13px }
 .phase { width:100%; padding:11px 3px; justify-content:start; border-radius:0; border-top:1px solid var(--border) !important }
 /* Availability: large, sharp uptime rings and plain summary figures. */
+.avail-export { margin-left:auto; min-height:36px }
 .avail-cluster > h2 { margin-bottom: .25rem; }
 .uptime-ring { position: relative; display: inline-grid; flex: none; }
 .uptime-ring svg { width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; grid-area: 1 / 1; }
@@ -398,9 +399,20 @@ meter { accent-color:var(--accent); max-width:100% }
 .pod-info .panel-heading { margin-bottom:6px }
 .pod-info h3,.pod-meta,.pod-meta span,.container-line { display:flex; align-items:center; gap:8px; margin:0; min-width:0 }
 .pod-meta,.container-line { flex-wrap:wrap; gap:8px 18px; font-size:13px; padding:10px 0; color:var(--secondary) }
-.container-line,.pod-info details { border-top:1px solid var(--border) }
-.pod-info details { font-size:13px; padding-top:10px }
-.pod-info summary { font-weight:590 }
-.event-list { max-height:165px; overflow:auto }
-.event-list p { margin:5px 0 }
-.event-list time { color:var(--muted); margin-right:10px; font-size:12px }
+.container-line { border-top:1px solid var(--border) }
+.pod-actions,.pod-tabs,.pod-events-toolbar,.pod-events label,.pod-events li > div { display:flex; gap:7px; align-items:center }
+.pod-tabs { border-bottom:1px solid var(--border); margin-bottom:12px }
+.pod-tabs button { flex:1; max-width:150px; background:none; border:none; border-radius:0; border-bottom:2px solid transparent; box-shadow:none; padding:10px 8px }
+.pod-tabs button[aria-selected=true] { color:var(--accent); border-bottom-color:currentColor; font-weight:620 }
+.rb-detail .pod-events { padding:0 15px 12px }
+.pod-events { font-size:13px; overflow-wrap:anywhere }
+.pod-events-toolbar,.pod-events li > div { flex-wrap:wrap }
+.pod-events-toolbar { justify-content:space-between; margin-bottom:10px }
+.pod-events-toolbar,.pod-events time,.pod-events [title="Occurrences"] { color:var(--muted); font-size:12px }
+.pod-events-toolbar button { padding:5px 8px; font-size:12px }
+.pod-events label { cursor:pointer }
+.pod-events input { margin:0; accent-color:var(--accent) }
+.pod-events ol { margin:0; padding:0; list-style:none }
+.pod-events li { padding:13px 0; border-top:1px solid var(--border) }
+.pod-events time { margin-left:auto }
+.pod-events li p { margin:6px 0 0; line-height:1.55; color:var(--secondary); white-space:pre-wrap }

@@ -1,35 +1,11 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { Download } from 'lucide-react'
+import { useQueries } from '@tanstack/react-query'
 import { getJson, type Cluster } from './api'
-
-type NodeTotals = {
-  node: string
-  instance: string | null
-  uptimePct: number | null
-  uptimeSeconds: number
-  downtimeSeconds: number
-  noDataSeconds: number
-  reboots: number
-}
-
-type Report = {
-  updatedAt: string
-  window: { start: string; end: string; days: number }
-  warning: string | null
-  errors: Record<string, string>
-  nodes: NodeTotals[]
-}
-
-// Only the fields this view needs from GET /api/kubernetes.
-type KubeSnapshot = { nodes: { name: string; ready: boolean }[] }
+import { duration, nodeRingUp, summarizeCluster, type ClusterReport, type KubeSnapshot, type Report } from './availabilityData'
 
 type Tone = 'ok' | 'warning' | 'critical' | 'muted'
 type Issue = { node: string; severity: 'critical' | 'warning'; text: string }
-
-function duration(seconds: number) {
-  const minutes = Math.round(seconds / 60)
-  return Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' m'
-}
 
 // Green at 99.5% and above, amber from 98%, red below that. No observed time is muted.
 function toneFor(pct: number | null): Tone {
@@ -66,32 +42,8 @@ function Legend() {
   </div>
 }
 
-function ClusterAvailability({ cluster, days, level }: { cluster: Cluster; days: string; level: string }) {
-  const query = useQuery({
-    queryKey: ['availability', cluster, days, level],
-    queryFn: async () => {
-      const result = await getJson<Report | { error: string }>('/api/availability', { cluster, days, level })
-      if ('error' in result) throw new Error(result.error)
-      return result
-    },
-  })
-  // Current node status comes from Kubernetes, because the availability report only covers the window.
-  const kube = useQuery({
-    queryKey: ['kubernetes', cluster],
-    queryFn: () => getJson<KubeSnapshot>('/api/kubernetes', { cluster }),
-  })
-
-  const data = query.data
-  const title = cluster === 'downstream' ? 'GPU cluster (downstream)' : 'Control plane (upstream)'
-  const notReady = new Set((kube.data?.nodes ?? []).filter(n => !n.ready).map(n => n.name))
-
-  // Cluster totals, over observed time only (the same basis as the uptime percentage).
-  const totals = (data?.nodes ?? []).reduce((acc, n) => ({
-    up: acc.up + n.uptimeSeconds, down: acc.down + n.downtimeSeconds, noData: acc.noData + n.noDataSeconds,
-  }), { up: 0, down: 0, noData: 0 })
-  const observedSeconds = totals.up + totals.down
-  const clusterUp = observedSeconds ? 100 * totals.up / observedSeconds : null
-  const reboots = data?.nodes.reduce((sum, n) => sum + n.reboots, 0) ?? 0
+function ClusterAvailability({ report, level }: { report: ClusterReport; level: string }) {
+  const { title, data, error, statusError, notReady, totals, clusterUp, reboots } = report
 
   // Attention list: nodes NotReady now, or whose window uptime is below the thresholds.
   const issues: Issue[] = []
@@ -113,13 +65,13 @@ function ClusterAvailability({ cluster, days, level }: { cluster: Cluster; days:
 
   return <section className="panel avail-cluster">
     <h2>{title}</h2>
-    {query.isPending && <p role="status">Loading availability…</p>}
-    {query.isError && <p className="error" role="alert">{query.error.message}</p>}
+    {!data && !error && <p role="status">Loading availability…</p>}
+    {error && <p className="error" role="alert">{error} {data && 'Showing the previous result.'}</p>}
     {data && <>
       <p className="muted">{data.window.start.slice(0, 10)} to {data.window.end.slice(0, 10)} UTC · Refreshed {new Date(data.updatedAt).toLocaleString()}</p>
       {data.warning && <p role="status">{data.warning}</p>}
       {Object.entries(data.errors).map(([key, message]) => <p key={key} role="alert">{key}: {message}</p>)}
-      {kube.isError && <p className="muted" role="status">Current node status unavailable: {kube.error.message}</p>}
+      {statusError && <p className="muted" role="status">Current node status unavailable: {statusError}</p>}
 
       {criticals.length > 0 && <div className="avail-alert" data-severity="critical" role="alert">
         <strong>{criticals.length} node{criticals.length > 1 ? 's' : ''} need{criticals.length > 1 ? '' : 's'} attention</strong>
@@ -150,14 +102,10 @@ function ClusterAvailability({ cluster, days, level }: { cluster: Cluster; days:
         <div className="avail-grid">
           {data.nodes.map(n => {
             const down = notReady.has(n.node)
-            const observed = n.uptimeSeconds + n.downtimeSeconds
-            const upShare = observed ? 100 * n.uptimeSeconds / observed : null
             const tone: Tone = down ? 'critical' : toneFor(n.uptimePct)
-            // A node that is NotReady now is shown as a fully red ring.
-            const ringUp = down ? 0 : upShare
             const centre = down ? 'Down' : n.uptimePct === null ? '—' : n.uptimePct + '%'
             return <article key={n.instance ?? n.node} className="avail-node" data-tone={tone}>
-              <UptimeRing up={ringUp} size="5rem"
+              <UptimeRing up={nodeRingUp(n, down)} size="5rem"
                 label={`${n.node}: ${down ? 'down now' : n.uptimePct === null ? 'no observed time' : n.uptimePct + '% uptime'}`}
                 center={centre} />
               <div className="avail-node-body">
@@ -190,15 +138,54 @@ function ClusterAvailability({ cluster, days, level }: { cluster: Cluster; days:
 export default function Availability({ clusters = ['downstream', 'upstream'] }: { clusters?: Cluster[] }) {
   const [days, setDays] = useState('30')
   const [level, setLevel] = useState('vm')
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState(false)
+  const availability = useQueries({ queries: clusters.map(cluster => ({
+    queryKey: ['availability', cluster, days, level],
+    queryFn: async () => {
+      const result = await getJson<Report | { error: string }>('/api/availability', { cluster, days, level })
+      if ('error' in result) throw new Error(result.error)
+      return result
+    },
+  })) })
+  const snapshots = useQueries({ queries: clusters.map(cluster => ({
+    queryKey: ['kubernetes', cluster],
+    queryFn: () => getJson<KubeSnapshot>('/api/kubernetes', { cluster }),
+  })) })
+  const reports = clusters.map((cluster, i) => summarizeCluster(cluster, availability[i].data,
+    snapshots[i].data, availability[i].error?.message, snapshots[i].error?.message))
+  const canExport = !availability.some(q => q.isPending) && reports.some(r => r.data)
+
+  async function exportPdf() {
+    setExporting(true)
+    setExportError(false)
+    try {
+      const { createAvailabilityPdf } = await import('./availabilityPdf')
+      const generated = new Date()
+      const scope = clusters.length === 1 ? clusters[0] : 'all'
+      const filename = `availability-${scope}-${level}-${days}d-${generated.toISOString().slice(0, 10)}.pdf`
+      await createAvailabilityPdf(reports, level, days, generated).save(filename, { returnPromise: true })
+    } catch {
+      setExportError(true)
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return <>
     <section className="panel"><h2>Node availability</h2>
       <div className="controls"><label>Source <select value={level} onChange={e => setLevel(e.target.value)}>
         <option value="vm">VM level (node-exporter)</option><option value="kubernetes">Kubernetes Ready</option>
-      </select></label>{' '}
+      </select></label>
       <label>Window <select value={days} onChange={e => setDays(e.target.value)}>
         {[7, 10, 30, 90].map(n => <option key={n} value={n}>Last {n} days</option>)}
-      </select></label></div>
+      </select></label>
+      <button className="primary-action avail-export" onClick={exportPdf} disabled={!canExport || exporting}>
+        <Download size={16} />{exporting ? 'Preparing PDF…' : 'Export PDF'}
+      </button>
+      </div>
+      {exportError && <p role="alert">Could not create the PDF. Please try again.</p>}
     </section>
-    {clusters.map(cluster => <ClusterAvailability key={cluster} cluster={cluster} days={days} level={level} />)}
+    {reports.map(report => <ClusterAvailability key={report.cluster} report={report} level={level} />)}
   </>
 }

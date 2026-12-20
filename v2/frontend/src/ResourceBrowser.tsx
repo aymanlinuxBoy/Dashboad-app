@@ -6,6 +6,7 @@ import {
 } from 'lucide-react'
 import { getJson, type Cluster, type NamespaceResponse } from './api'
 import type { OpenPod } from './snapshot'
+import PodTabs from './PodTabs'
 import ResourceYaml, { type ManifestTarget } from './ResourceYaml'
 import './ResourceBrowser.css'
 
@@ -94,12 +95,29 @@ function Status({ value }: { value: string }) {
   </span>
 }
 
-function Details({ item, type, open, yaml }: { item: Resource; type: Collection; open: () => void; yaml: () => void }) {
+function Details({ item, type, open, yaml, cluster, eventsOpen, onChange }: {
+  item: Resource; type: Collection; open: () => void; yaml: () => void
+  cluster: Cluster; eventsOpen: boolean; onChange: (open: boolean) => void
+}) {
   const fields = {
     Namespace: item.namespace,
     Created: item.created && new Date(item.created).toLocaleString(),
     Owner: item.owners.join(', '), ...item.details, UID: item.uid,
   }
+  const details = <>
+    {type.id !== 'pods' && <h4>Details</h4>}
+    <dl>{Object.entries(fields).map(([name, value]) => value != null && value !== '' &&
+      <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    {item.conditions.length > 0 && <>
+      <h4>Conditions</h4>
+      <dl>{item.conditions.map((c, i) => <div key={i}>
+        <dt>{c.type}</dt>
+        <dd>{[c.status, c.reason].filter(Boolean).join(' · ')}
+          {c.lastTransitionTime && <small>{new Date(c.lastTransitionTime).toLocaleString()}</small>}
+        </dd>
+      </div>)}</dl>
+    </>}
+  </>
   return <>
     <div className="rb-identity">
       <div><Box size={16} />{type.kind}<span>{type.version}</span></div>
@@ -113,18 +131,10 @@ function Details({ item, type, open, yaml }: { item: Resource; type: Collection;
         {type.id === 'pods' && <button onClick={open} title="Pod details and logs"><AlignLeft size={15} />Pod logs</button>}
       </div>
     </div>
-    <h4>Details</h4>
-    <dl>{Object.entries(fields).map(([name, value]) => value != null && value !== '' &&
-      <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-    {item.conditions.length > 0 && <>
-      <h4>Conditions</h4>
-      <dl>{item.conditions.map((c, i) => <div key={i}>
-        <dt>{c.type}</dt>
-        <dd>{[c.status, c.reason].filter(Boolean).join(' · ')}
-          {c.lastTransitionTime && <small>{new Date(c.lastTransitionTime).toLocaleString()}</small>}
-        </dd>
-      </div>)}</dl>
-    </>}
+    {type.id === 'pods'
+      ? <PodTabs primary="Details" target={{ cluster, namespace: item.namespace, pod: item.name, uid: item.uid ?? undefined }}
+          eventsOpen={eventsOpen} onChange={onChange}>{details}</PodTabs>
+      : details}
   </>
 }
 
@@ -139,6 +149,7 @@ export default function ResourceBrowser({ cluster, onPod, target }: {
   const [filter, setFilter] = useState(target?.name ?? '')
   const [sort, setSort] = useState<SortField>('name')
   const [selected, setSelected] = useState('')
+  const [eventsOpen, setEventsOpen] = useState(false)
   const [manifest, setManifest] = useState<ManifestTarget | null>(null)
   const listId = useId()
   const detail = useRef<HTMLElement>(null)
@@ -195,6 +206,7 @@ export default function ResourceBrowser({ cluster, onPod, target }: {
 
   function selectResource(t: Collection) {
     setResource(t.id)
+    setEventsOpen(false)
     setSelected('')
     setFilter('')
     setMenuOpen(false)
@@ -293,7 +305,7 @@ export default function ResourceBrowser({ cluster, onPod, target }: {
           <ArrowLeft size={14} />Back to list
         </button>
         <div className="rb-scroll" key={chosen && key(chosen)}>
-          {chosen ? <Details item={chosen} type={current}
+          {chosen ? <Details item={chosen} type={current} cluster={cluster} eventsOpen={eventsOpen} onChange={setEventsOpen}
             yaml={() => setManifest({ cluster, resource: current.id, kind: current.kind,
               namespace: chosen.namespace, name: chosen.name, uid: chosen.uid ?? '' })}
             open={() => onPod(chosen.namespace, chosen.name, cluster)} />

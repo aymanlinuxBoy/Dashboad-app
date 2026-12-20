@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Box, ScrollText, Search } from 'lucide-react'
+import { Activity, Box, ScrollText, Search } from 'lucide-react'
 import type { Cluster } from './api'
 
 import { useSnapshot, type OpenPod } from './snapshot'
@@ -46,7 +46,10 @@ export default function Pods({ onPod }: { onPod: OpenPod }) {
           <td><button className="link" onClick={() => onPod(p.namespace,p.name,cluster)}><Box size={15}/>{p.name}</button></td>
           <td>{p.namespace}</td><td><span className={'status '+(p.phase === 'Running' ? 'healthy' : p.phase === 'Failed' ? 'critical' : p.phase === 'Pending' ? 'warn' : 'info')}>{p.phase || 'Unknown'}</span></td>
           <td>{p.restarts}</td><td>{p.node || '—'}</td>
-          <td><button onClick={() => onPod(p.namespace,p.name,cluster)}><ScrollText size={14}/>Logs</button></td>
+          <td><div className="pod-actions">
+            <button onClick={() => onPod(p.namespace,p.name,cluster,'events')}><Activity size={14}/>Events</button>
+            <button onClick={() => onPod(p.namespace,p.name,cluster)}><ScrollText size={14}/>Logs</button>
+          </div></td>
         </tr>)}
         {!filtered.length && <tr><td colSpan={6}>No pods match this selection.</td></tr>}
       </tbody></table></div>

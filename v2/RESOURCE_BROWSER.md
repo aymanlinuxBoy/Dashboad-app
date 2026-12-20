@@ -10,7 +10,15 @@ The browser reads one collection at a time through `/api/resources`, follows Kub
 pagination and refreshes visible results every 30 seconds.
 The server caches discovery for five minutes per cluster. Access follows the dashboard kubeconfig's list permissions.
 The detail pane shows selected monitoring fields and conditions where available. A dash means
-there is no recognized status. Collection responses omit raw manifests and annotations. Select a pod to open its existing details and logs.
+there is no recognized status. Collection responses omit raw manifests and annotations. Select a pod to inspect its details or open **Pod logs**.
+
+## Reviewing pod events
+
+Select a pod in **Browse → Pods** and choose **Events** in the detail pane. You can also use **Events**
+beside **Logs** in the **Cluster → Pods** table or switch from **Logs** to **Events** on an open pod.
+The dashboard reads up to 20 recent Kubernetes events from the selected cluster and namespace through
+`/api/pod`. This requires permission to get the pod and list events in its namespace. Loki is not required.
+Use **Warnings only** to filter the displayed events. The view refreshes every 30 seconds and on demand.
 
 ## Reviewing YAML
 

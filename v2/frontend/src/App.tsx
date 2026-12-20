@@ -9,9 +9,10 @@ import { SavedQueryPanel } from './PromQL'
 import { useSavedQueries } from './savedQueries'
 import { loadCustomTabs, newTabId, saveCustomTabs, type CustomTab } from './customTabs'
 
+import type { PodView } from './snapshot'
 import { Workspace } from './Workspace'
 
-type Pod = { cluster: Cluster; namespace: string; pod: string } | null
+type Pod = { cluster: Cluster; namespace: string; pod: string; view: PodView } | null
 
 function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => void }) {
   const [customTabs, setCustomTabs] = useState<CustomTab[]>(() => loadCustomTabs())
@@ -27,8 +28,8 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
   const current = customTabs.find(t => t.id === tab) ?? null
 
   // Opening a pod from Overview or from a custom tab goes to the built-in Logs tab with that pod.
-  function openPod(namespace: string, name: string, cluster: Cluster = 'downstream') {
-    setPod({ cluster, namespace, pod: name })
+  function openPod(namespace: string, name: string, cluster: Cluster = 'downstream', view: PodView = 'logs') {
+    setPod({ cluster, namespace, pod: name, view })
     setEditing(null)
     setTab('logs')
   }
@@ -83,7 +84,7 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
         </div>
       ) : (
         isPanelId(tab) && (tab === 'logs'
-          ? <Logs key={pod ? pod.cluster + '/' + pod.namespace + '/' + pod.pod : 'logs'} initialPod={pod} />
+          ? <Logs key={pod ? pod.cluster + '/' + pod.namespace + '/' + pod.pod + '/' + pod.view : 'logs'} initialPod={pod} />
           : PANELS[tab].render(openPod))
       )}
     </Workspace>

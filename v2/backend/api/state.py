@@ -6,6 +6,7 @@ from api.cache import TTLCache
 from api.collector import Collector, build_jobs
 from api.datasources import DataSourceStore, PromQL
 from api.legacy import app_v2
+from api.loki import LogInsights, Loki
 from api.runai_metrics import Runai
 
 
@@ -42,8 +43,8 @@ def build_state(*, client, secret, runai_base_url, projects, kube_context, kubec
                 collector_enabled=True, collector_idle=900.0, log_prewarm=0.0, datasource_path=None, auth=None):
     kube = app_v2.Kube(kubectl, kube_context)
     api = Runai(client, secret, runai_base_url, kube=kube)
-    loki = app_v2.Loki(kubectl, loki_context, loki_cluster,
-                       sample_cache=TTLCache(max_entries=4), sample_ttl=log_ttl)
+    loki = Loki(kubectl, loki_context, loki_cluster,
+                sample_cache=TTLCache(max_entries=4), sample_ttl=log_ttl)
     state = State(
         api=api,
         projects=projects,
@@ -52,7 +53,7 @@ def build_state(*, client, secret, runai_base_url, projects, kube_context, kubec
         dash_config=app_v2.DashboardConfig(workload_config),
         loki_cluster={'downstream': loki_cluster, 'upstream': control_loki_cluster},
         loki=loki,
-        insights=app_v2.LogInsights(loki, app_v2.LogAgent()),
+        insights=LogInsights(loki, app_v2.LogAgent()),
         allowed_hosts=set(allowed_hosts),
         log_ttl=log_ttl,
         datasources=DataSourceStore(datasource_path),
