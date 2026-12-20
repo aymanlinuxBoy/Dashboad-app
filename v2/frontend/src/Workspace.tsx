@@ -29,7 +29,10 @@ const groups: [string, [PanelId, LucideIcon, string?][]][] = [
 const builtins = groups.flatMap(([group, items]) => items.map(([id, icon, label]) =>
   ({ id, icon, label: label ?? PANELS[id].label, group })))
 export function Brand() {
-  return <span className="brand"><img src="/favicon.svg" width="31" height="31" alt=""/><span>Centralized <span>Monitoring</span></span></span>
+  return <span className="brand" title="ClusterPulse">
+    <img src="/favicon.svg" width="34" height="34" alt=""/>
+    <span>Cluster<span>Pulse</span></span>
+  </span>
 }
 
 function Palette({ items, navigate, openPod, close }: {

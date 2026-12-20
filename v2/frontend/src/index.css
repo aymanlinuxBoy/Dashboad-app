@@ -46,11 +46,11 @@ button.primary-action:hover:not(:disabled) { background:#234bcf; border-color:#2
 .sidebar { background:var(--rail); border-right:1px solid var(--border) }
 .identity,.topbar,.account { display:flex; align-items:center; flex:none; gap:10px; height:62px; padding:0 20px; border-bottom:1px solid var(--border) }
 .identity { justify-content:space-between }
-.brand { display:inline-flex; align-items:center; gap:5px; color:var(--text); font-size:17px; font-weight:720; letter-spacing:-.045em; white-space:nowrap }
-.brand img { margin-right:5px }
-.brand > span > span { color:var(--muted); font-weight:470 }
-.identity .brand { line-height:1.15 }
-.identity .brand > span > span { display:block; font-size:.8em; letter-spacing:.01em }
+.brand { display:inline-flex; align-items:center; gap:8px; color:var(--text); font-size:19px; font-weight:720; letter-spacing:-.045em; white-space:nowrap; line-height:1.15 }
+.brand img { flex:none }
+.brand > span > span { color:var(--accent) }
+.login-panel .brand { font-size:24px; gap:10px }
+.login-panel .brand img { width:42px; height:42px }
 nav { flex:1; overflow:auto; padding:0 12px 15px; scrollbar-width:thin }
 .nav-heading { color:var(--muted); font-weight:640; font-size:10.5px; letter-spacing:.09em; text-transform:uppercase; padding:22px 12px 7px }
 nav button { justify-content:flex-start; width:100%; min-height:35px; padding:7px 12px; gap:11px; font-weight:500; margin-block:1px; font-size:13.5px }
@@ -310,20 +310,37 @@ meter { accent-color:var(--accent); max-width:100% }
 
 /* Sign-in and small screens */
 .checking { display:grid; place-items:center; height:100dvh }
-.signin { display:grid; grid-template-columns:1fr 1fr; min-height:100dvh; background:var(--panel) }
-.login-panel { display:grid; grid-template-rows:auto 1fr; padding:clamp(24px,4vw,66px) }
-.login-panel form { width:min(100%,370px); place-self:center; margin:48px 0 90px }
+.signin { display:grid; grid-template-columns:46% 54%; min-height:100dvh; background:var(--panel) }
+.login-panel { display:grid; grid-template-rows:auto 1fr; padding:clamp(24px,4vw,66px); min-width:0 }
+[data-theme=dark] .login-panel { background:#10141e }
+[data-theme=dark] .login-panel input { background:#171e2c }
+.login-panel form { width:min(100%,370px); place-self:center; margin:48px 0 68px }
 .login-panel h1 { font-size:32px }
 .login-panel p:not([role=alert]) { color:var(--muted); margin-bottom:32px }
 .login-panel label { display:block; margin:18px 0 7px; font-size:13px; font-weight:560 }
 .login-panel input,.login-panel .primary-action { height:43px; width:100%; font-size:15px }
-.login-panel .primary-action { margin-top:24px }
+.login-panel .primary-action { margin-top:24px; gap:11px; background:#345ff4; font-size:14px; box-shadow:0 6px 25px #3256f129 }
 .password-field { position:relative }
 .password-field input { padding-right:42px }
 .password-field button { position:absolute; right:6px; top:5px }
-.login-art { display:grid; place-items:center; background:radial-gradient(ellipse at 40% 60%,#4c82fb88,transparent 62%),linear-gradient(145deg,#132862,#294eb9 55%,#1e3fa6); position:relative; overflow:hidden }
-.login-art:before { content:""; position:absolute; inset:0; background:repeating-linear-gradient(30deg,#c7e1ff12 0 1px,transparent 1px 43px),repeating-linear-gradient(-30deg,#c7e1ff12 0 1px,transparent 1px 43px) }
-.login-art svg { position:absolute; width:95%; max-height:86vh; filter:drop-shadow(0 24px 17px #00184733) }
+.login-art {
+  display:grid; place-items:center; min-width:0; overflow:hidden;
+  background:radial-gradient(ellipse at 50% 46%,#153989,#102961 30%,#091c46 55%,#07132e 80%,#060e22);
+}
+.login-hero { width:min(100%,108vh); min-width:0; text-align:center; margin-top:-2.5vh }
+.login-hero img {
+  display:block; width:100%; height:auto;
+  mask-image:linear-gradient(0deg,transparent,black 15%,black 89%,transparent),linear-gradient(90deg,transparent,black 6%,black 94%,transparent);
+  mask-composite:intersect;
+}
+.login-caption {
+  display:flex; align-items:center; justify-content:center; gap:12px; margin-top:1.8vh;
+  color:#77e9ff; font-size:clamp(9px,.81vw,13px); font-weight:620; letter-spacing:.192em; text-transform:uppercase;
+}
+.login-caption::before,.login-caption::after { content:""; height:1px; width:30px; background:linear-gradient(90deg,transparent,#65c8ef) }
+.login-caption::after { transform:scaleX(-1) }
+.login-hero p { margin:14px 18px 0; color:#f4f8ff; font-size:clamp(20px,2.05vw,38px); font-weight:615; line-height:1.22; letter-spacing:-.04em }
+.login-hero p span { color:#74f0dd; white-space:nowrap }
 @media (prefers-reduced-motion:no-preference) {
   .spin { animation:rotate 1s linear infinite }
   @keyframes rotate { to { transform:rotate(360deg) } }
@@ -332,7 +349,6 @@ meter { accent-color:var(--accent); max-width:100% }
   .compact { grid-template-columns:65px minmax(0,1fr) }
   .compact .identity,.compact .account { justify-content:center; padding:0 }
   .compact .brand { font-size:0; gap:0 }
-  .compact .brand img { margin:0 }
   .compact nav button { justify-content:center; padding:8px }
   .compact nav button span,.compact .account :is(.avatar,strong) { display:none }
   .compact .account button { margin:0 }
@@ -363,8 +379,14 @@ meter { accent-color:var(--accent); max-width:100% }
   .topbar { height:54px; padding:0 12px }
   .quick-search { width:auto }
   #section-content { padding:16px }
-  .login-art { display:none }
-  .signin { grid-template-columns:1fr }
+  .signin { display:block }
+  .login-panel { display:block; padding:30px 22px }
+  .login-panel form { margin:44px auto }
+  .login-panel .brand { font-size:21px }
+  .login-panel .brand img { width:35px; height:35px }
+  .login-art { min-height:46vh; padding:12px 0 48px }
+  .login-hero { width:min(96%,590px); margin-top:0 }
+  .login-caption { margin-top:0 }
 }
 @media (max-width:760px) {
   .overview-grid { grid-template-columns:minmax(0,1fr) }
@@ -393,7 +415,6 @@ meter { accent-color:var(--accent); max-width:100% }
   .log-lines tr { display:flex; flex-wrap:wrap; padding:8px 10px; border-bottom:1px solid var(--border); gap:4px 8px }
   .log-lines td { padding:0; border:none; font-size:11px }
   .log-lines td:last-child { width:100%; min-width:0; font-size:12px }
-  .login-panel { min-width:0 }
 }
 .terminal-host { height:60vh; background:#000; padding:12px; border-radius:9px; overflow:hidden }
 .pod-info .panel-heading { margin-bottom:6px }

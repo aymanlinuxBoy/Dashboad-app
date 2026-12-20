@@ -136,7 +136,7 @@ function drawCluster(doc: jsPDF, report: ClusterReport, vm: boolean) {
 
 export function createAvailabilityPdf(reports: ClusterReport[], level: string, days: string, generated: Date) {
   const doc = new jsPDF({ unit: 'pt', format: 'a4', compress: true })
-  doc.setProperties({ title: 'Node availability report', author: 'Centralized Monitoring' })
+  doc.setProperties({ title: 'Node availability report', author: 'ClusterPulse' })
   const vm = level === 'vm'
   const source = vm ? 'VM level (node-exporter)' : 'Kubernetes Ready'
   const right = doc.internal.pageSize.getWidth() - margin.right
@@ -150,7 +150,7 @@ export function createAvailabilityPdf(reports: ClusterReport[], level: string, d
 
   pageTitles.forEach((title, i) => {
     doc.setPage(i + 1)
-    doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(blue).text('NODE AVAILABILITY REPORT', margin.left, 38)
+    doc.setFont('helvetica', 'bold').setFontSize(10).setTextColor(blue).text('ClusterPulse   /   NODE AVAILABILITY REPORT', margin.left, 38)
     doc.setTextColor(ink).text(source + '   /   Last ' + days + ' days', right, 38, { align: 'right' })
     doc.setLineWidth(0.7).setDrawColor('#CCD8E9').line(margin.left, 49, right, 49).line(margin.left, bottom - 16, right, bottom - 16)
     doc.setFont('helvetica', 'normal').setTextColor(muted).setFontSize(9)

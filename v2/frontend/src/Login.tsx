@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { ArrowRight, Eye, EyeOff } from 'lucide-react'
+import gpuCluster from './gpu-cluster.svg'
 import { Brand } from './Workspace'
 import { postJson } from './api'
 
@@ -50,31 +51,12 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: string) => vo
         </button>
       </form>
     </section>
-    <div className="login-art" aria-hidden="true">
-      <svg viewBox="-350 -320 700 640" fill="none">
-        <defs>
-          <linearGradient id="top" x2=".7" y2="1"><stop stopColor="white"/><stop offset="1" stopColor="#b6daff"/></linearGradient>
-          <linearGradient id="side" x2=".3" y2="1"><stop stopColor="#a6ceff"/><stop offset="1" stopColor="#689cff"/></linearGradient>
-          <linearGradient id="face" x2=".1" y2="1"><stop stopColor="#81acff"/><stop offset="1" stopColor="#285be6"/></linearGradient>
-          <g id="unit" stroke="#d2eaff" strokeWidth="1" strokeLinejoin="round">
-            <path d="M0 -50 86 0 0 50 -86 0Z" fill="url(#top)"/>
-            <path d="M-86 0 0 50V85L-86 35Z" fill="url(#side)"/>
-            <path d="M86 0 0 50V85L86 35Z" fill="url(#face)"/>
-            <path d="M14 59 41 43" strokeWidth="4" strokeLinecap="round"/>
-            <circle cx="-71" cy="26" r="3" fill="white"/>
-          </g>
-          <g id="satellite"><use href="#unit" y="41"/><use href="#unit"/></g>
-        </defs>
-        <g stroke="#9ac1ff" strokeWidth="1.5">
-          <path d="M0 -228 295 -57V60L0 231 -295 60V-57Z" strokeDasharray="4 7" opacity=".6"/>
-          <path d="M-211 -111V-44L-56 45M211 -111V-44L56 45M0 32 211 154M0 32 -211 154M0 0V-212"/>
-        </g>
-        {[[0,-220],[-211,-132],[211,-132],[-211,112],[211,112]].map(([x,y]) =>
-          <use key={x+'-'+y} href="#satellite" transform={'translate('+x+' '+y+') scale(.58)'}/>)}
-        {[54,0,-54].map(y => <use key={y} href="#unit" transform={'translate(0 '+y+') scale(1.25)'}/>)}
-        <path d="M0 -90 62 -54 0 -18 -62 -54Z" stroke="#618bfa" strokeWidth="2"/>
-        <path d="M0 -77 40 -54 0 -31 -40 -54Z" fill="#4269ed"/>
-      </svg>
+    <div className="login-art">
+      <div className="login-hero">
+        <img src={gpuCluster} alt="" width="820" height="580"/>
+        <div className="login-caption">AI Infrastructure Observability</div>
+        <p>Every GPU. Every workload. <span>One view.</span></p>
+      </div>
     </div>
   </main>
 }
