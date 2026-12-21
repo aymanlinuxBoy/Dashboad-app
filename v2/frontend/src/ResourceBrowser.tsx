@@ -7,6 +7,8 @@ import {
 import { getJson, type Cluster, type NamespaceResponse } from './api'
 import { deploymentPods } from './deploymentPods'
 import type { OpenPod, PodView } from './snapshot'
+import ResourceEvents from './ResourceEvents'
+import ResourceTabs from './ResourceTabs'
 import PodTabs from './PodTabs'
 import ResourceYaml, { type ManifestTarget } from './ResourceYaml'
 import './ResourceBrowser.css'
@@ -172,8 +174,16 @@ function Details({ item, type, onPod, yaml, cluster }: {
         {type.id === 'pods' && <button onClick={() => onPod(item.namespace, item.name, cluster, view, item.uid ?? undefined)}>Expand</button>}
       </div>
     </div>
-    {type.id === 'deployments.apps' && <DeploymentPods item={item} cluster={cluster} onPod={onPod}/>}
-    {type.id === 'pods'
+    {type.id === 'deployments.apps' ? (
+      <ResourceTabs<'details' | 'events'> title="Deployment views" tabs={['details', 'events']}
+        labels={{ details: 'Overview', events: 'Events' }} view={view === 'events' ? 'events' : 'details'} onChange={setView}>
+        {view === 'events'
+          ? item.uid ? <ResourceEvents kind="deployment" target={{
+              cluster, namespace: item.namespace, name: item.name, uid: item.uid,
+            }}/> : <p role="alert">Deployment UID unavailable. Refresh the resource list.</p>
+          : <><DeploymentPods item={item} cluster={cluster} onPod={onPod}/>{details}</>}
+      </ResourceTabs>
+    ) : type.id === 'pods'
       ? <PodTabs target={{ cluster, namespace: item.namespace, pod: item.name, uid: item.uid ?? undefined }}
           view={view} onChange={setView}/>
       : details}

@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from api.legacy import app_v2
-from api.resources import resource_summary
+from api.resources import resource_events, resource_summary
 
 
 def pick(obj, *keys):
@@ -83,19 +83,6 @@ def details(pod):
                             for t in spec.get('tolerations') or []]}
 
 
-def events(kube, namespace, uid):
-    items = kube._run(['get', 'events', '-n', namespace, '--field-selector',
-                       'involvedObject.uid=' + uid, '-o', 'json'])['items']
-    rows = []
-    for event in items:
-        series = event.get('series') or {}
-        rows.append({**pick(event, 'type', 'reason', 'message'),
-                     'count': series.get('count') or event.get('count') or 1,
-                     'last': series.get('lastObservedTime') or event.get('lastTimestamp') or event.get('eventTime')})
-    return {'events': sorted(rows, key=lambda e: e['last'] or '', reverse=True)[:20],
-            'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
-
-
 def usage(kube, namespace, name, start):
     path = '/apis/metrics.k8s.io/v1beta1/namespaces/' + namespace + '/pods/' + name
     data = kube._run(['get', '--raw', path])
@@ -152,7 +139,7 @@ def inspect(kube, namespace, name, uid, section):
             or (uid and uid != meta['uid'])):
         raise app_v2.KubeError('Pod identity changed. Refresh the list and select it again.')
     if section == 'events':
-        return events(kube, namespace, meta['uid'])
+        return resource_events(kube, namespace, meta['uid'])
     if section == 'metrics':
         return metrics(kube, meta)
     return details(pod)

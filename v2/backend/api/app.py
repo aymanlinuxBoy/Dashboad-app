@@ -22,7 +22,7 @@ from api.alert_rules import RULES_PATH, RuleError, RuleWriter, add_health
 from api.node_alerts import build as build_node_alert, parse_phrase
 from api.disk_health import build_disk_health
 from api.network import build_network
-from api.resources import resource_yaml, resources as list_resources
+from api.resources import deployment_events, resource_yaml, resources as list_resources
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
 from api.legacy import REPO_ROOT, app_v2
 from api.loki import LogUnavailable, SMALL_SAMPLE
@@ -400,6 +400,20 @@ def create_app(state):
             return _error(502, str(e))
         except Exception:
             return _error(502, 'Resource data unavailable.')
+
+    @app.get('/api/deployment-events')
+    def deployment_history(namespace: str, name: str, cluster: str = '', uid: str = ''):
+        view = _view(state, cluster)
+        if view is None:
+            return _error(400, 'Unknown cluster.')
+        try:
+            return _json(200, deployment_events(state.kube_views[view], namespace, name, uid))
+        except ValueError:
+            return _error(400, 'Invalid deployment, UID or namespace.')
+        except KubeError as e:
+            return _error(502, str(e))
+        except Exception:
+            return _error(502, 'Deployment events unavailable.')
 
     @app.get('/api/resource-yaml')
     def manifest(cluster: str = '', resource: str = '', namespace: str = '', name: str = '', uid: str = ''):

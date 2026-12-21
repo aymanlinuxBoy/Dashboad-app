@@ -1,6 +1,7 @@
 """Read-only collection discovery and monitoring summaries for the React dashboard."""
 import re
 import subprocess
+import time
 from urllib.parse import quote, urlencode
 
 import yaml
@@ -172,7 +173,7 @@ def _review_fields(value):
     return out
 
 
-def resource_yaml(kube, resource, namespace, name, uid=''):
+def _get_resource(kube, resource, namespace, name, uid):
     # RBAC names can include colons. Never allow extra path components or queries.
     if not re.fullmatch(r'[a-zA-Z0-9_:][-a-zA-Z0-9_.:]{0,252}', name):
         raise ValueError('Invalid resource name.')
@@ -184,6 +185,32 @@ def resource_yaml(kube, resource, namespace, name, uid=''):
             or (uid and meta.get('uid') != uid) or obj.get('kind') != catalog[resource]['kind']):
         raise KubeError('Resource identity changed. Refresh the list and select it again.')
 
+    return obj
+
+
+def resource_events(kube, namespace, uid):
+    items = kube._run(['get', 'events', '-n', namespace, '--field-selector',
+                       'involvedObject.uid=' + uid, '-o', 'json'])['items']
+    rows = []
+    for event in items:
+        series = event.get('series') or {}
+        rows.append({**{k: event.get(k) for k in ('type', 'reason', 'message')},
+                     'count': series.get('count') or event.get('count') or 1,
+                     'last': series.get('lastObservedTime') or event.get('lastTimestamp') or event.get('eventTime')})
+    return {'events': sorted(rows, key=lambda e: e['last'] or '', reverse=True)[:20],
+            'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
+
+
+def deployment_events(kube, namespace, name, uid):
+    if not uid or not app_v2.K8S_NAME.fullmatch(name):
+        raise ValueError('Invalid deployment identity.')
+    deployment = _get_resource(kube, 'deployments.apps', namespace, name, uid)
+    return resource_events(kube, namespace, deployment['metadata']['uid'])
+
+
+def resource_yaml(kube, resource, namespace, name, uid=''):
+    obj = _get_resource(kube, resource, namespace, name, uid)
+    meta = obj.get('metadata') or {}
     if resource in ('secrets', 'configmaps') or obj['kind'] in ('Secret', 'ConfigMap'):
         # Allow only identity fields and masked key names, even for unfamiliar types.
         safe = {k: obj[k] for k in ('apiVersion', 'kind', 'type', 'immutable') if k in obj}

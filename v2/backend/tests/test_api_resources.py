@@ -128,6 +128,40 @@ class BrowserTests(unittest.TestCase):
                 app.resource_yaml(self.kube, resource, ns, name)
         self.assertEqual(self.run.call_count, 1)
 
+    def test_deployment_events_use_current_uid_and_selected_cluster(self):
+        state = make_state()
+        state.kube_views['upstream'] = self.kube
+        deployment = {'kind': 'Deployment', 'metadata': {'name': 'web', 'namespace': 'lab', 'uid': 'd1'}}
+        events = [{'reason': 'ScalingReplicaSet', 'type': 'Normal',
+                   'lastTimestamp': f'2026-12-01T05:{minute:02d}:00Z'} for minute in range(21)]
+        events.append({'type': 'Warning', 'reason': 'FailedCreate', 'message': 'Quota exceeded',
+                       'series': {'lastObservedTime': '2026-12-01T06:00:00Z', 'count': 3}})
+        path = '/api/deployment-events?cluster=upstream&namespace=lab&name=web&uid=d1'
+        with patch.object(self.kube, '_run', side_effect=[deployment, {'items': events}]) as run, \
+                TestClient(create_app(state), headers={'Host': HOST}) as client:
+            response = client.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(run.call_args_list[0].args[0][-1], '/apis/apps/v1/namespaces/lab/deployments/web')
+            run.assert_called_with(['get', 'events', '-n', 'lab', '--field-selector',
+                                    'involvedObject.uid=d1', '-o', 'json'])
+            rows = response.json()['events']
+            self.assertEqual(len(rows), 20)
+            self.assertEqual(rows[0], {'type': 'Warning', 'reason': 'FailedCreate', 'message': 'Quota exceeded',
+                                       'count': 3, 'last': '2026-12-01T06:00:00Z'})
+            self.assertEqual(rows[1]['last'], '2026-12-01T05:20:00Z')
+
+    def test_deployment_events_reject_invalid_or_replaced_target(self):
+        state = make_state()
+        state.kube_views['upstream'] = self.kube
+        path = '/api/deployment-events?cluster=upstream&namespace=lab&name=web'
+        with patch.object(self.kube, '_run') as run, TestClient(create_app(state), headers={'Host': HOST}) as client:
+            for url in (path, path.replace('lab', '../other')+'&uid=d1', path.replace('upstream', 'other')+'&uid=d1'):
+                self.assertEqual(client.get(url).status_code, 400)
+            run.assert_not_called()
+            run.return_value = {'kind': 'Deployment', 'metadata': {'namespace': 'lab', 'name': 'web', 'uid': 'd2'}}
+            self.assertEqual(client.get(path+'&uid=d1').status_code, 502)
+            run.assert_called_once()
+
     def test_manifest_endpoint_checks_cluster_uid_and_cache(self):
         state = make_state()
         state.kube_views = {'upstream': self.kube}
