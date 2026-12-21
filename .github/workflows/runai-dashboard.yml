@@ -1,0 +1,62 @@
+name: runai-dashboard
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'Dockerfile'
+      - 'deploy/k8s/06-deployment.yaml'
+      - 'deploy/k8s/07-service.yaml'
+      - 'deploy/k8s/08-ingress.yaml'
+      # These files feed both images.
+      - 'app-v2.py'
+      - 'entrypoint.sh'
+      - 'config/dashboard.json'
+      - '.dockerignore'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'Dockerfile'
+      - 'deploy/k8s/0[678]-*.yaml'
+      - 'app-v2.py'
+      - 'entrypoint.sh'
+      - 'config/dashboard.json'
+      - '.dockerignore'
+      - 'tests/**'
+      - '.github/workflows/runai-dashboard.yml'
+      - '.github/workflows/ci-cd.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runai-dashboard-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Legacy dashboard tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m py_compile app-v2.py
+      - run: python app-v2.py --help > /dev/null
+      - run: python -m unittest discover -s tests -v
+
+  release:
+    needs: test
+    uses: ./.github/workflows/ci-cd.yml
+    with:
+      dashboard: runai-dashboard
+      repository: aimocont2020/dashboard-runai
+      dockerfile: Dockerfile
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      K8S_KUBECONFIG: ${{ secrets.K8S_KUBECONFIG }}

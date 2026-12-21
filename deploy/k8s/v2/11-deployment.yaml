@@ -1,6 +1,5 @@
-# dashboard-v2 runs next to the existing runai-dashboard and reuses its ServiceAccount, RBAC and
-# Secrets (see deploy/k8s/00-05). The image is built from Dockerfile.v2 and is not part of the CI
-# deploy, so update the tag here (or with `kubectl set image`) after each build.
+# dashboard-v2 shares the namespace, ServiceAccount and provider credentials with runai-dashboard.
+# Its workflow sets the image tag from Dockerfile.v2 and manages a separate dashboard-v2-config.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -32,8 +31,7 @@ spec:
               value: "0.0.0.0"
             - name: WORKLOAD_CONFIG_PATH
               value: "/config/dashboard.json"
-            # The Service names below, so requests through them pass the Host-header check. The last
-            # entry is for 13-ingress.yaml, which is not applied by default.
+            # Allow the Service names and the host from 13-ingress.yaml.
             - name: ALLOWED_HOSTS
               value: "dashboard-v2.runai-dashboard.svc:8088,dashboard-v2.runai-dashboard.svc.cluster.local:8088,dashboard-v2.176.57.189.45.sslip.io"
           envFrom:
@@ -49,7 +47,7 @@ spec:
             - name: upstream-kubeconfig
               mountPath: /secrets/upstream
               readOnly: true
-            - name: dashboard-config
+            - name: dashboard-v2-config
               mountPath: /config
               readOnly: true
             - name: data
@@ -95,9 +93,9 @@ spec:
           secret:
             secretName: runai-dashboard-upstream-kubeconfig
             optional: true
-        - name: dashboard-config
+        - name: dashboard-v2-config
           configMap:
-            name: dashboard-config
+            name: dashboard-v2-config
             optional: true
         - name: data
           persistentVolumeClaim:

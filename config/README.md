@@ -9,12 +9,16 @@ namespace list, and `true` or `false` turns a namespace on or off without removi
 
 ## Running in the cluster
 
-The file is loaded into a ConfigMap and mounted at `/config`. Create or update it with:
+Both dashboards mount `dashboard.json` at `/config`. Each GitHub Actions workflow updates its own
+ConfigMap from the same file in Git. A change to `config/dashboard.json` on `main` triggers both workflows.
+
+For a manual installation or update, select `dashboard-v2-config` for React or `dashboard-config`
+for the original dashboard. The next deployment of that dashboard restores the version from Git.
 
 ```sh
-kubectl -n runai-dashboard delete configmap dashboard-config --ignore-not-found
-kubectl -n runai-dashboard create configmap dashboard-config \
-  --from-file=dashboard.json=config/dashboard.json
+configmap=dashboard-v2-config
+kubectl -n runai-dashboard create configmap "$configmap" \
+  --from-file=config/dashboard.json --dry-run=client -o yaml | kubectl -n runai-dashboard apply -f -
 ```
 
 Kubernetes updates the mounted file within about a minute, and the app re-reads it on the next refresh,

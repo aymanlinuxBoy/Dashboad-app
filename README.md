@@ -59,37 +59,38 @@ Steps, using the manifests in `deploy/k8s/`:
 
 ## CI/CD (GitHub Actions)
 
-`.github/workflows/ci-cd.yml` is the whole pipeline:
+To deploy one dashboard manually, open **Actions**, select its workflow below, choose
+**Run workflow**, and select `main`. Each dashboard has its own tests, image, and rollout queue.
 
-| Event | What runs |
-| --- | --- |
-| Pull request to `main` | Backend tests, frontend lint and build, and a build of both images. Nothing is pushed or deployed. |
-| Push or merge to `main` | The same checks, then both images are pushed to Docker Hub and both Deployments are rolled out. |
-| Manual run (Actions tab) | Same as a push to `main`. |
+| Workflow | App-specific changes that deploy on `main` | Docker Hub image | ConfigMap |
+| --- | --- | --- | --- |
+| [runai-dashboard](.github/workflows/runai-dashboard.yml) | `index.html`, `Dockerfile`, manifests 06–08 | `aimocont2020/dashboard-runai` | `dashboard-config` |
+| [dashboard-v2](.github/workflows/dashboard-v2.yml) | React frontend, FastAPI code or runtime dependencies, `Dockerfile.v2`, manifests 10–13 | `aimocont2020/dashboard-v2` | `dashboard-v2-config` |
 
-Images are tagged `<UTC date>-<short commit>`. Setup, once, in the repo settings:
+Both images use `app-v2.py`, `entrypoint.sh`, `config/dashboard.json`, and the build context defined by
+`.dockerignore`. Changing any of these on `main` starts both workflows independently. A pull request
+to `main` runs the affected checks and image builds, including for changes to tests and workflow files.
+Pull requests and manual runs on other branches do not publish images or deploy.
 
-- Secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, and `K8S_KUBECONFIG` (kubeconfig of the `ci-deployer`
-  ServiceAccount from `deploy/k8s/09-ci-deployer.yaml`, plain or base64).
-- Environment `production`: add required reviewers if a person should approve each deploy.
-- Branch protection on `main`: require the `Backend tests`, `Frontend lint and build` and image build checks
-  before merging.
+The workflows call [ci-cd.yml](.github/workflows/ci-cd.yml) to build one image tagged
+`<UTC date>-<short commit>`. The deploy job runs a server-side dry run, applies the selected
+ConfigMap, Service, Ingress and Deployment in the `runai-dashboard` namespace, then waits for that
+Deployment. Only `dashboard-v2` applies the `dashboard-v2-data` volume claim. Its first release
+with these workflows switches its config mount to `dashboard-v2-config` and leaves
+`dashboard-config` in place for the original dashboard.
 
-On every deploy CI applies, in the `runai-dashboard` namespace: both Deployments (with the image tag built in
-that run), both Services, both Ingresses, the dashboard-v2 volume claim, and the `dashboard-config` ConfigMap
-(created from `config/dashboard.json`). It dry-runs everything against the API server first, so an invalid
-manifest fails before the cluster changes. The tag written in the Deployment files (`:latest`, `20261207`) is
-only a placeholder, CI replaces it.
-
-CI does **not** apply these, on purpose; apply them by hand with an admin kubeconfig: the namespace and
-cluster-wide RBAC (`00`-`03`), the Secrets (`04`, `05`), `09-ci-deployer.yaml` (the pipeline's own
-permissions), and `clusterrole-upstream.yaml`. Resources removed from the repo are not deleted from the cluster.
-After changing `09-ci-deployer.yaml`, apply it once by hand: `kubectl apply -f deploy/k8s/09-ci-deployer.yaml`.
+Both workflows use the `production` environment and the existing repository secrets
+`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, and `K8S_KUBECONFIG` (plain or base64 kubeconfig for
+`ci-deployer`). Configure reviewers on the environment if deployments need approval.
+An administrator manages the namespace, RBAC, Secrets, `09-ci-deployer.yaml` and
+`clusterrole-upstream.yaml` separately. The workflows do not prune cluster resources.
 
 ## dashboard-v2 (React + FastAPI)
 
-Runs next to the original `runai-dashboard` and reuses its ServiceAccount, RBAC and Secrets. It adds the
-**PromQL query** and **Data sources** tabs. Its image is built and deployed by the CI/CD workflow above.
+Runs next to the original `runai-dashboard` and reuses its ServiceAccount, RBAC and provider credentials.
+Create the `dashboard-v2-login` Secret as described in [11-deployment.yaml](deploy/k8s/v2/11-deployment.yaml)
+before the first deployment. For a manual installation outside GitHub Actions, also create
+[`dashboard-v2-config`](config/README.md) before applying the Deployment.
 
 ```
 docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile.v2 \
