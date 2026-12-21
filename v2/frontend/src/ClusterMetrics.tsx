@@ -1,9 +1,15 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { getJson, type WorkloadHealth } from './api'
 import { AlertTriangle, Boxes, CheckCircle2, ChevronDown, ChevronRight, CircleAlert, Cpu, Layers3, Server } from 'lucide-react'
 import { useSnapshot } from './snapshot'
-import { NodeUsage, Utilization, WorkloadChart, type Series, ProjectValue, type ProjectQuota } from './OverviewCharts'
+import { readiness } from './nodeInventory'
+import NodeInventory from './NodeInventoryTable'
+import { NodeUsage, Utilization, WorkloadChart } from './OverviewCharts'
+import { useMetrics, useWorkloads, type Workload } from './runaiQueries'
+import RunaiWarnings from './RunaiWarnings'
+import OverviewInventory, { type Selection } from './overview/OverviewInventory'
+import { clusterInventory } from './overview/clusterInventory'
 import NodeAlertForm from './NodeAlertForm'
 
 const cardTones: Record<string, string> = {
@@ -12,25 +18,6 @@ const cardTones: Record<string, string> = {
   'Unknown nodes': 'warning', 'GPUs unknown': 'warning', 'Pending workloads': 'warning',
 }
 
-type Value = number | null
-
-type Metrics = {
-  updatedAt: string
-  errors: Record<string, string>
-  sections: {
-    clusterUtilization?: { GPU_UTILIZATION?: Series }
-    cluster?: { name: string; version: string }
-    nodes?: Record<string, Value>
-    workloads?: { IDLE_ALLOCATED_GPUS?: Value; pendingBuckets?: { bucket: string; count: Value }[] }
-    projectQuota?: Record<string, ProjectQuota>
-    gpuNodes?: {
-      byType: { gpuType: string; nodes: number; readyNodes: number; gpus: number; gpuMemoryGiB: Value }[]
-      nodes: { name: string; status: string; nodePool: string | null; gpuType: string; gpuCount: number; gpuMemoryGiB: Value }[]
-    }
-  }
-}
-type Workload = { id: string; name: string; projectName: string; phase: string; gpuRequested: Value; runningSeconds: Value; pendingSeconds: Value }
-type Pod = { workloadId: string | null; name: string; namespace: string }
 type RoutedAlert = {
   id: string; name: string; severity: string; state: string; namespace: string; resource: string; summary: string; startsAt: string
 }
@@ -47,21 +34,6 @@ function AlertmanagerAlerts() {
     </details>}
   </section>
 }
-function useMetrics() {
-  return useQuery({ queryKey: ['metrics'], queryFn: () => getJson<Metrics>('/api/metrics'), staleTime: 25_000 })
-}
-function MetricsInfo({ query, compact }: { compact?: boolean; query: ReturnType<typeof useMetrics> }) {
-  const warnings = Object.entries(query.data?.errors ?? {})
-  return <>
-    {query.isPending && <p>Loading Run:ai metrics…</p>}
-    {query.error && <p role="alert">{query.error.message}</p>}
-    {!compact && query.data && <p>{query.data.sections.cluster?.name} {query.data.sections.cluster?.version} · Refreshed {new Date(query.data.updatedAt).toLocaleString()}</p>}
-    {warnings.length > 0 && <details className="metrics-warnings">
-      <summary>Some metrics are stale or unavailable ({warnings.length})</summary>
-      <ul>{warnings.map(([section, message]) => <li key={section}><strong>{section}</strong>: {message}</li>)}</ul>
-    </details>}
-  </>
-}
 function Table({ title, headers, rows }: { title: string; headers: string[]; rows: { key: string; cells: ReactNode[] }[] }) {
   return <div className="table-wrap"><table aria-label={title}><thead><tr>
     {headers.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead><tbody>
@@ -71,22 +43,18 @@ function Table({ title, headers, rows }: { title: string; headers: string[]; row
 }
 function useNodeReadiness() {
   const snapshot = useSnapshot('downstream')
-  const readiness = new Map(snapshot.data?.nodes.map(node => {
-    // Older snapshot responses only carry the Kubernetes Ready boolean.
-    const condition = node.readyCondition ?? (node.ready ? 'True' : 'False')
-    const status = condition === 'True' ? 'Ready' : condition === 'False' ? 'NotReady' : 'Unknown'
-    return [node.name, status] as const
-  }))
+  const statuses = new Map(snapshot.data?.nodes.map(node => [node.name, readiness(node)]))
   function statusFor(name: string) {
     if (snapshot.isPending) return 'Loading…'
     if (snapshot.isError || snapshot.data?.errors.nodes) return 'Unknown'
-    return readiness.get(name) ?? 'Unknown'
+    return statuses.get(name) ?? 'Unknown'
   }
   return { snapshot, statusFor }
 }
 export function Nodes() {
   const metrics = useMetrics()
   const inventory = metrics.data?.sections.gpuNodes
+  const inventoryError = metrics.error?.message || metrics.data?.errors.gpuNodes
   const { snapshot, statusFor } = useNodeReadiness()
   const [selected, setSelected] = useState<string | null>(null)
   function readyCount(type: string) {
@@ -95,19 +63,28 @@ export function Nodes() {
     if (states.includes('Unknown')) return '—'
     return states.filter(status => status === 'Ready').length
   }
-  return <section className="panel"><h2>Nodes</h2><MetricsInfo query={metrics} />
-    {snapshot.error && <p role="alert">Kubernetes node readiness: {snapshot.error.message}</p>}
-    {snapshot.data?.errors.nodes && <p role="status">Kubernetes node readiness: {snapshot.data.errors.nodes}</p>}
-    {inventory && <>
+  return <section className="panel">
+    <header>
+      <div className="node-name"><h2>Nodes</h2>
+        <span className="context-label"><Boxes size={14}/>{snapshot.data?.context || 'downstream'}</span>
+      </div>
+      {snapshot.data && <span className="updated">Kubernetes · Updated {new Date(snapshot.data.updatedAt).toLocaleTimeString()} · Auto-refresh 30s</span>}
+    </header>
+    <NodeInventory snapshot={snapshot} onAlert={setSelected}/>
+    {selected && <NodeAlertForm key={selected} node={selected} onClose={() => setSelected(null)} />}
+    {metrics.isLoading && <p className="muted" role="status">Loading Run:ai GPU inventory…</p>}
+    {inventoryError && <p className="banner" role="status">
+      Run:ai GPU inventory {inventory ? 'may be stale' : 'is unavailable'}. {inventoryError}
+    </p>}
+    {inventory && <details className="node-pools">
+      <summary>Run:ai GPU inventory and node pools</summary>
       <h3>GPU nodes by type</h3>
       <Table title="GPU nodes by type" headers={['GPU type','Nodes','Ready','GPUs','GPU memory (GiB)']}
         rows={inventory.byType.map(t => ({ key: t.gpuType, cells: [t.gpuType,t.nodes,readyCount(t.gpuType),t.gpus,t.gpuMemoryGiB] }))} />
-      <h3>Node inventory</h3>
-      <Table title="Node inventory" headers={['Node','Kubernetes readiness','Node pool','GPU type','GPUs','GPU memory (GiB)','Alerts']}
-        rows={inventory.nodes.map(n => ({ key: n.name, cells: [n.name,<span key="readiness" className={'status ' + (statusFor(n.name) === 'Ready' ? 'healthy' : statusFor(n.name) === 'NotReady' ? 'critical' : 'info')}>{statusFor(n.name)}</span>,n.nodePool,n.gpuType,n.gpuCount,n.gpuMemoryGiB,
-          <button key="alerts" type="button" aria-label={'Set alerts for ' + n.name} onClick={() => setSelected(n.name)}>Set alert</button>] }))} />
-      {selected && <NodeAlertForm key={selected} node={selected} onClose={() => setSelected(null)} />}
-    </>}
+      <h3>Node pools</h3>
+      <Table title="Run:ai node pools" headers={['Node','Kubernetes readiness','Node pool','GPU type','GPUs','GPU memory (GiB)']}
+        rows={inventory.nodes.map(n => ({ key: n.name, cells: [n.name,statusFor(n.name),n.nodePool,n.gpuType,n.gpuCount,n.gpuMemoryGiB] }))} />
+    </details>}
   </section>
 }
 function elapsed(w: Workload) {
@@ -117,22 +94,30 @@ function elapsed(w: Workload) {
 }
 export function Overview({ onPod }: { onPod: (namespace: string, pod: string) => void }) {
   const metrics = useMetrics()
-  const workloads = useQuery({ queryKey: ['workloads'], queryFn: () => getJson<{ workloads: Workload[] }>('/api/workloads') })
+  const workloads = useWorkloads()
   const [project,setProject] = useState('')
   const [open,setOpen] = useState<string[]>([])
   const { snapshot, statusFor } = useNodeReadiness()
-  const pods = new Map<string, Pod[]>()
-  for (const pod of snapshot.data?.pods ?? []) {
-    if (!pod.workloadId) continue
-    const group = pods.get(pod.workloadId) ?? []
-    group.push(pod)
-    pods.set(pod.workloadId, group)
-  }
   const sections = metrics.data?.sections
   const nodes = sections?.nodes
   const records = workloads.data?.workloads
   const count = (phase: string) => records?.filter(w => w.phase === phase).length
-  const inventory = sections?.gpuNodes?.nodes
+  const clusterNodes = snapshot.isError || snapshot.data?.errors.nodes ? undefined : snapshot.data?.nodes
+  const clusterPods = snapshot.isError || snapshot.data?.errors.pods ? undefined : snapshot.data
+  const data = useMemo(() => clusterInventory({
+    records, quota: sections?.projectQuota, kubeNodes: clusterNodes, runaiNodes: sections?.gpuNodes?.nodes,
+    pods: clusterPods?.pods, allPods: clusterPods?.allPods,
+  }), [records, sections, clusterNodes, clusterPods])
+  const [selection, select] = useState<Selection>({ view: metrics.isEnabled ? 'jobs' : 'allPods' })
+  const lists = useRef<HTMLElement>(null)
+  function openList(view: Selection['view']) {
+    select({ view })
+    lists.current?.focus({ preventScroll: true })
+    lists.current?.scrollIntoView({ block: 'start' })
+  }
+  const inventory = metrics.isEnabled ? sections?.gpuNodes?.nodes : clusterNodes?.map(node => ({
+    name: node.name, gpuCount: node.gpus, gpuType: node.gpuProduct,
+  }))
   const gpuCounts = { total: 0, up: 0, down: 0, unknown: 0 }
   for (const node of inventory ?? []) {
     gpuCounts.total += node.gpuCount
@@ -142,7 +127,6 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
     else gpuCounts.unknown += node.gpuCount
   }
   const classified = inventory && !snapshot.isPending
-  const clusterNodes = snapshot.isError || snapshot.data?.errors.nodes ? undefined : snapshot.data?.nodes
   const nodeGroups = {
     'Total nodes': clusterNodes,
     'Ready nodes': clusterNodes?.filter(n => statusFor(n.name) === 'Ready'),
@@ -192,7 +176,7 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
       items.push({ resource, reason: group.summary, findings: group.findings })
     }
   }
-  const checking = snapshot.isPending || health.isPending || workloads.isPending
+  const checking = snapshot.isPending || health.isPending || workloads.isLoading
   const cards = [
     ['Total nodes', nodeGroups['Total nodes']?.length],
     ['Ready nodes', nodeGroups['Ready nodes']?.length],
@@ -201,10 +185,12 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
     ['Total GPUs',inventory ? gpuCounts.total : nodes?.TOTAL_GPUS],
     ['GPUs up',classified ? gpuCounts.up : null],['GPUs down',classified ? gpuCounts.down : null],
     ...(classified && gpuCounts.unknown ? [['GPUs unknown',gpuCounts.unknown] as const] : []),
-    ['GPU nodes ready / total',(nodes?.READY_GPU_NODES ?? '—')+' / '+(nodes?.TOTAL_GPU_NODES ?? '—')],
-    ['Free GPUs',nodes?.FREE_GPUS],['Allocated GPUs',nodes?.ALLOCATED_GPUS],
-    ['Idle allocated GPUs',sections?.workloads?.IDLE_ALLOCATED_GPUS],['Running workloads',count('Running')],
-    ['Pending workloads',count('Pending')],['Failed workloads',count('Failed')],['Loaded workloads',records?.length],
+    ...(metrics.isEnabled ? [
+      ['GPU nodes ready / total',(nodes?.READY_GPU_NODES ?? '—')+' / '+(nodes?.TOTAL_GPU_NODES ?? '—')],
+      ['Free GPUs',nodes?.FREE_GPUS],['Allocated GPUs',nodes?.ALLOCATED_GPUS],
+      ['Idle allocated GPUs',sections?.workloads?.IDLE_ALLOCATED_GPUS],['Running workloads',count('Running')],
+      ['Pending workloads',count('Pending')],['Failed workloads',count('Failed')],['Loaded workloads',records?.length],
+    ] as const : []),
   ] as const
   const [selected, setSelected] = useState<typeof cards[number][0] | null>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -240,13 +226,12 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
     if (selected !== 'Total GPUs' && snapshot.isPending) return <p>Loading node readiness…</p>
     const target = {'GPUs up':'Ready','GPUs down':'NotReady','GPUs unknown':'Unknown'} as const
     const matches = inventory.filter(n => n.gpuCount > 0 && (selected === 'Total GPUs' || statusFor(n.name) === target[selected as keyof typeof target]))
-    return <><p>Run:ai devices by host and Kubernetes readiness</p>
+    return <><p>{metrics.isEnabled ? 'Run:ai devices' : 'Kubernetes allocatable GPUs'} by host and Kubernetes readiness</p>
       <Table title={selected} headers={['Node','GPU type','GPUs','Host readiness']}
         rows={matches.map(n => ({ key:n.name, cells:[n.name,n.gpuType,n.gpuCount,statusFor(n.name)] }))} />
       {(snapshot.error || snapshot.data?.errors.nodes) && <p role="status">{snapshot.error?.message ?? snapshot.data?.errors.nodes}</p>}</>
   }
-  const quota = sections?.projectQuota
-  const names = [...new Set([...(records ?? []).map(w => w.projectName),...Object.keys(quota ?? {})])].sort()
+  const names = data.projects?.map(p => p.name) ?? []
   const visible = (records ?? []).filter(w => !project || w.projectName === project)
   const phases = [...new Set(visible.map(w => w.phase || 'Unknown'))]
   const buckets = sections?.workloads?.pendingBuckets
@@ -259,14 +244,18 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
     dialog.current?.showModal()
   }
   const summaries = [
-    { icon: Server, color: 'blue', title: 'Nodes', label: 'Total nodes', count: clusterNodes?.length,
+    { icon: Server, color: 'blue', title: 'Nodes', target: { dialog: 'Total nodes' }, count: clusterNodes?.length,
       value: nodeGroups['Ready nodes']?.length, description: 'ready' },
-    { icon: Cpu, color: 'violet', title: 'GPUs', label: 'Total GPUs', count: inventory ? gpuCounts.total : nodes?.TOTAL_GPUS,
-      value: nodes?.ALLOCATED_GPUS, description: 'allocated' },
-    { icon: Boxes, color: 'green', title: 'Workloads', label: 'Loaded workloads', count: records?.length,
-      value: count('Running'), description: 'running' },
-    { icon: Layers3, color: 'amber', title: 'GPU nodes', label: 'GPU nodes ready / total', count: nodes?.TOTAL_GPU_NODES,
-      value: nodes?.READY_GPU_NODES, description: 'ready' },
+    { icon: Cpu, color: 'violet', title: metrics.isEnabled ? 'GPUs' : 'Allocatable GPUs', target: { dialog: 'Total GPUs' },
+      count: inventory ? gpuCounts.total : nodes?.TOTAL_GPUS,
+      value: metrics.isEnabled ? nodes?.ALLOCATED_GPUS : classified ? gpuCounts.up : null,
+      description: metrics.isEnabled ? 'allocated' : 'on ready nodes' },
+    ...(metrics.isEnabled ? [
+      { icon: Boxes, color: 'green', title: 'GPU workloads', target: { list: 'jobs' }, count: data.jobs?.length,
+        value: data.jobs?.filter(job => job.phase === 'Running').length, description: 'running' },
+      { icon: Layers3, color: 'amber', title: 'GPU nodes', target: { list: 'nodes' }, count: data.nodes?.length,
+        value: clusterNodes && data.nodes?.filter(n => statusFor(n.name) === 'Ready').length, description: 'ready' },
+    ] as const : []),
   ] as const
   return <section className="overview">
     <div className="overview-title"><h1>Cluster overview</h1>
@@ -274,19 +263,24 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
       <span className="muted">{sections?.cluster?.version}</span>
       <span className="updated">{timestamp && 'Updated '+new Date(timestamp).toLocaleTimeString()+' · '}Auto-refresh 30s</span>
     </div>
-    <MetricsInfo query={metrics} compact/>
+    <RunaiWarnings query={metrics}/>
     {workloads.error && <p role="alert">{workloads.error.message}</p>}
     {snapshot.error && <p role="alert">Kubernetes inventory: {snapshot.error.message}</p>}
     {Object.entries(snapshot.data?.errors ?? {}).map(([key,v]) => <p role="status" className="banner" key={key}>{key} · {v}</p>)}
-    <div className="summary-grid">{summaries.map(({icon: Icon,color,title,label,count:n,value,description}) =>
-      <button className="surface summary-card" key={label} aria-haspopup="dialog" onClick={() => show(label)}>
+    <div className="summary-grid">{summaries.map(({icon: Icon,color,title,target,count:n,value,description}) =>
+      <button className="surface summary-card" key={title} aria-haspopup={'dialog' in target ? 'dialog' : undefined}
+        onClick={() => 'list' in target ? openList(target.list) : show(target.dialog)}>
         <span className={'metric-icon '+color}><Icon size={20}/></span><span>{title}</span><ChevronRight size={15}/>
         <span className="summary-number">{n ?? '—'}</span><span className="summary-sub">{value ?? '—'} {description}</span>
       </button>)}
     </div>
     <div className="overview-grid">
-      <Utilization series={sections?.clusterUtilization?.GPU_UTILIZATION} loading={metrics.isPending}/>
-      <WorkloadChart phases={records?.map(w => w.phase)} loading={workloads.isPending}/>
+      <Utilization series={sections?.clusterUtilization?.GPU_UTILIZATION} loading={metrics.isLoading}/>
+      {metrics.isEnabled
+        ? <WorkloadChart phases={records?.map(w => w.phase)} loading={workloads.isLoading}/>
+        : <WorkloadChart pods phases={snapshot.isError || snapshot.data?.errors.pods ? undefined
+            : snapshot.data?.allPods.map(p => p.phase === 'Succeeded' ? 'Completed' : p.phase ?? 'Unknown')}
+            loading={snapshot.isPending}/>}
       <NodeUsage nodes={clusterNodes} loading={snapshot.isPending} podsAvailable={!snapshot.data?.errors.pods}/>
       <section className="surface attention" data-tone={alertTone}>
         <div className="panel-heading"><h3>Needs attention</h3><span className="issue-count">{issueCount}</span></div>
@@ -302,6 +296,11 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
           <ul>{coverage.map((message,i) => <li key={i}>{message}</li>)}</ul></div>}
       </section>
     </div>
+    <OverviewInventory ref={lists} selection={selection} select={select} data={data}
+      runai={metrics.isEnabled} onPod={onPod} loading={{
+        jobs: workloads.isLoading, nodes: snapshot.isPending || metrics.isLoading,
+        projects: metrics.isLoading || workloads.isLoading, allPods: snapshot.isPending,
+      }}/>
     <details className="surface breakdown"><summary>Cluster metrics <ChevronDown size={16}/></summary>
       <p>GPU availability follows host readiness. Devices on hosts with no known status are counted as unknown.</p>
       <div className="cards">{cards.map(([label,value]) => <button key={label} className="card card-button"
@@ -316,6 +315,7 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
         <button onClick={() => dialog.current?.close()}>Close</button></header>
       {detail()}
     </dialog>
+    {metrics.isEnabled && <>
     <section className="surface workload-list"><div className="panel-heading"><h3>Workloads by status</h3><label>Project <select value={project} onChange={e => setProject(e.target.value)}>
       <option value="">All projects</option>{names.map(n => <option key={n}>{n}</option>)}</select></label></div>
     {records && !visible.length && <p>No workloads for this selection.</p>}
@@ -327,22 +327,15 @@ export function Overview({ onPod }: { onPod: (namespace: string, pod: string) =>
         {expanded ? <ChevronDown size={15}/> : <ChevronRight size={15}/>}{phase} ({group.length})</button>
         {expanded && <Table title={phase+' workloads'} headers={['Workload','Project','GPU request','Running / pending for','Pod']}
           rows={group.map(w => {
-            const matches = pods.get(w.id)
+            const matches = data.byWorkload.get(w.id)
             return { key: w.id, cells: [w.name,w.projectName,w.gpuRequested,elapsed(w),matches
               ? matches.map(pod => <div key={pod.namespace+'/'+pod.name}><button className="link" onClick={() => onPod(pod.namespace,pod.name)}>{pod.name}</button></div>) : snapshot.isPending ? 'Loading…' : '—'] }
           })} />}</section>
     })}
     </section><section className="surface"><h3>Pending workloads by pending time</h3>
     {buckets?.map(b => <p key={b.bucket}>{b.bucket} <meter aria-label={b.bucket} min={0} max={max} value={b.count ?? 0} /> {b.count ?? '—'}</p>)}
-    {!buckets?.length && <p>{metrics.isPending ? 'Loading pending times…' : 'No pending-time buckets returned.'}</p>}
-    </section><section className="surface"><h3>Projects</h3>
-    {(records || quota) && <Table title="Project GPU usage and workload counts" headers={['Project','GPU quota','GPUs allocated','Running','Pending','Total workloads']}
-      rows={names.map(name => {
-        const q = quota?.[name]
-        const mine = records?.filter(w => w.projectName === name)
-        return { key: name, cells: [name,q?.error ?? <ProjectValue key="GPU_QUOTA" row={q} metric="GPU_QUOTA" />,<ProjectValue key="GPU_ALLOCATION" row={q} metric="GPU_ALLOCATION" />,
-          mine?.filter(w => w.phase === 'Running').length,mine?.filter(w => w.phase === 'Pending').length,mine?.length] }
-      })} />}
+    {!buckets?.length && <p>{metrics.isLoading ? 'Loading pending times…' : 'No pending-time buckets returned.'}</p>}
     </section>
+    </>}
   </section>
 }

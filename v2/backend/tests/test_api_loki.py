@@ -9,7 +9,8 @@ from fastapi.testclient import TestClient
 
 from api.app import create_app
 from api.cache import TTLCache
-from api.legacy import app_v2
+from dashboard_core.kube_types import KubeError
+from dashboard_core.loki import LOKI_SERVICE_PATH
 from api.loki import LogInsights, Loki, SMALL_SAMPLE
 from tests.test_api_datasources import HOST, make_state
 
@@ -36,7 +37,7 @@ class LogQueries(unittest.TestCase):
             cmd = call.args[0]
             self.assertEqual(cmd[:3], ['kubectl', '--context', 'upstream'])
             url = urlsplit(cmd[-1])
-            self.assertEqual(url.path, app_v2.LOKI_SERVICE_PATH + '/loki/api/v1/query_range')
+            self.assertEqual(url.path, LOKI_SERVICE_PATH + '/loki/api/v1/query_range')
             queries.append({k: v[0] for k, v in parse_qs(url.query).items()})
         return queries
 
@@ -83,7 +84,7 @@ class LogQueries(unittest.TestCase):
 
     def test_sparse_sample_cannot_hide_an_outage(self):
         self.run.side_effect = [sample('one line'), subprocess.TimeoutExpired([], 15), sample('later', 'ok')]
-        with self.assertRaisesRegex(app_v2.KubeError, 'timed out'):
+        with self.assertRaisesRegex(KubeError, 'timed out'):
             self.client.query(None, minutes=5, limit=2)
         self.assertEqual(len(self.client.sample_cache), 0)
         self.assertEqual(self.client.query(None, minutes=5, limit=2)['lines'][0]['message'], 'later')
@@ -93,7 +94,7 @@ class LogQueries(unittest.TestCase):
             with self.subTest(message=message):
                 self.run.reset_mock()
                 self.run.return_value = subprocess.CompletedProcess([], 1, b'', message + b' PRIVATE')
-                with self.assertRaises(app_v2.KubeError) as err:
+                with self.assertRaises(KubeError) as err:
                     self.client.query(None)
                 self.assertNotIn('PRIVATE', str(err.exception))
                 self.assertEqual(self.run.call_count, 1)

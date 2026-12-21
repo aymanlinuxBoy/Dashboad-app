@@ -1,7 +1,7 @@
 import Pods from './Pods'
 import type { OpenPod } from './snapshot'
 import { Suspense, type ReactNode } from 'react'
-import KubernetesResources from './KubernetesResources'
+import KubernetesResources from './kubernetes/KubernetesResources'
 import { Overview, Nodes } from './ClusterMetrics'
 import Logs from './Logs'
 import GpuMetrics from './GpuMetrics'

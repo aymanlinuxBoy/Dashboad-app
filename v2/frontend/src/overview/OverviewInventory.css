@@ -1,0 +1,27 @@
+.overview-inventory { scroll-margin-block:16px; container-type:inline-size }
+.inventory-switch,.inventory-filters { display:flex; gap:8px; align-items:center; flex-wrap:wrap }
+.inventory-switch { border-bottom:1px solid var(--border); padding-bottom:13px; gap:4px }
+.inventory-switch button { background:none; box-shadow:none; border-color:transparent; padding:7px 10px }
+.inventory-switch button[aria-pressed=true] { background:var(--active); color:var(--accent) }
+.inventory-switch button span { font-size:12px; padding:1px 6px; border-radius:5px; background:var(--bg) }
+.inventory-filters { margin-top:14px }
+.inventory-filters label { flex:1; position:relative; min-width:min(180px,100%) }
+.inventory-filters input { width:100%; padding-left:32px }
+.inventory-filters svg { position:absolute; left:10px; top:50%; transform:translateY(-50%); color:var(--muted) }
+.inventory-filters select { max-width:min(220px,100%) }
+.overview-inventory .table-wrap { max-height:390px }
+.overview-inventory thead { position:sticky; top:0; z-index:1 }
+.overview-inventory td:first-child { max-width:300px; overflow-wrap:anywhere; white-space:normal }
+.overview-inventory td div { min-height:24px; display:flex; align-items:center }
+.overview-inventory td .link { font-size:inherit; max-width:310px; white-space:normal }
+.overview-inventory > .link { margin-top:10px }
+@container (max-width:710px) {
+  .inventory-switch { display:grid; grid-template-columns:1fr 1fr }
+  .inventory-switch button { justify-content:flex-start; font-size:12px; padding:7px 4px }
+  .inventory-switch button span { margin-left:auto }
+}
+@container (max-width:420px) {
+  .inventory-switch button svg { display:none }
+  .inventory-filters label { flex-basis:100% }
+  .inventory-filters select { flex:1 }
+}

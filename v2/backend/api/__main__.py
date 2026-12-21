@@ -1,8 +1,4 @@
-"""Runs the FastAPI app with uvicorn: python3 -m api
-
-Reads the same environment variables as app-v2.py, and prompts for Run:ai credentials when they
-are not set. Defaults come from app-v2.py so the two entry points cannot drift apart.
-"""
+"""Start the React dashboard API with python -m api."""
 import argparse
 import getpass
 import os
@@ -12,8 +8,8 @@ import uvicorn
 
 from api.app import create_app
 from api.auth import Auth, MIN_PASSWORD
-from api.legacy import app_v2
 from api.state import build_state
+from dashboard_core.config import BASE, DASHBOARD_CONFIG_DEFAULT, DEFAULT_KUBECTL
 
 
 def _env_list(name):
@@ -30,15 +26,17 @@ def main():
                         help='extra "host:port" values accepted in the Host header (env ALLOWED_HOSTS, comma-separated)')
     parser.add_argument('--project', action='append', dest='projects', default=_env_list('RUNAI_PROJECTS'),
                         help='Run:ai project to show (repeatable; env RUNAI_PROJECTS). Default: all projects')
-    parser.add_argument('--runai-base-url', default=os.environ.get('RUNAI_BASE_URL', app_v2.BASE))
+    parser.add_argument('--runai-base-url', default=os.environ.get('RUNAI_BASE_URL', BASE))
+    parser.add_argument('--no-runai', action='store_true',
+                        help='skip Run:ai credentials and queries, keeping dashboard sign-in and Kubernetes access')
     parser.add_argument('--kube-context', default=os.environ.get('KUBE_CONTEXT', 'downstream'))
-    parser.add_argument('--kubectl', default=os.environ.get('KUBECTL', app_v2.DEFAULT_KUBECTL))
+    parser.add_argument('--kubectl', default=os.environ.get('KUBECTL', DEFAULT_KUBECTL))
     parser.add_argument('--loki-context', default=os.environ.get('LOKI_CONTEXT', 'upstream'))
     parser.add_argument('--loki-cluster', default=os.environ.get('LOKI_CLUSTER', 'downstream'))
     parser.add_argument('--control-context', default=os.environ.get('CONTROL_CONTEXT', 'upstream'))
     parser.add_argument('--control-loki-cluster', default=os.environ.get('CONTROL_LOKI_CLUSTER', 'local'))
     parser.add_argument('--workload-config', default=os.environ.get('WORKLOAD_CONFIG_PATH',
-                                                                   app_v2.DASHBOARD_CONFIG_DEFAULT))
+                                                                   DASHBOARD_CONFIG_DEFAULT))
     parser.add_argument('--log-ttl', type=float, default=float(os.environ.get('LOG_CACHE_SECONDS', 20)),
                         help='seconds a /api/logs response is reused (env LOG_CACHE_SECONDS; 0 disables)')
     parser.add_argument('--no-collector', action='store_true',
@@ -53,12 +51,14 @@ def main():
         help='where data sources added in the UI are saved (env DATASOURCES_FILE)')
     args = parser.parse_args()
 
-    client =os.environ.get('RUNAI_CLIENT_ID') or input('Run:ai client ID: ').strip()
-    if not client:
-        raise SystemExit('A client ID is required.')
-    secret = os.environ.get('RUNAI_CLIENT_SECRET') or getpass.getpass('Run:ai client secret (hidden): ')
-    if not secret:
-        raise SystemExit('A client secret is required.')
+    client = secret = None
+    if not args.no_runai:
+        client = os.environ.get('RUNAI_CLIENT_ID') or input('Run:ai client ID: ').strip()
+        if not client:
+            raise SystemExit('A client ID is required.')
+        secret = os.environ.get('RUNAI_CLIENT_SECRET') or getpass.getpass('Run:ai client secret (hidden): ')
+        if not secret:
+            raise SystemExit('A client secret is required.')
 
     # Sign-in is always on. The password lives only in this process; a restart signs everyone out.
     dashboard_user = os.environ.get('DASHBOARD_USER', 'admin')

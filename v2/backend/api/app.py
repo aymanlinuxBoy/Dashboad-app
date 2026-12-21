@@ -1,8 +1,6 @@
-"""FastAPI app. Each route mirrors Handler.do_GET in app-v2.py: same checks in the same order,
-same error messages and status codes, and the same response headers.
+"""Compose the FastAPI application, authentication middleware and feature routes.
 
-Endpoints are plain `def`, not `async def`. The Run:ai and kubectl clients block, and FastAPI runs
-`def` endpoints in a thread pool, so one slow call does not stall the others.
+FastAPI runs synchronous routes in a thread pool to isolate blocking provider calls.
 """
 import json
 import os
@@ -17,24 +15,23 @@ from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from api import REPO_ROOT
 from api.cache import TTLCache, logs_cache_key
 from api.alert_rules import RULES_PATH, RuleError, RuleWriter, add_health
 from api.node_alerts import build as build_node_alert, parse_phrase
 from api.disk_health import build_disk_health
 from api.network import build_network
-from api.resources import deployment_events, resource_yaml, resources as list_resources
+from api.routes.kubernetes import kubernetes_router
 from api.datasources import DataSourceError, EXPR_MAX, NAME_MAX, URL_MAX
-from api.legacy import REPO_ROOT, app_v2
 from api.loki import LogUnavailable, SMALL_SAMPLE
 from api.terminal import MAX_COMMAND, run as run_command
 from api import auth as auth_module
 from api import kubectl_session, pod_shell
-from api import pod_inspection
+from api.http import cluster_view as _view, error_response as _error, json_response as _json
+from dashboard_core.kube_types import K8S_NAME, KubeError
 
-# Until the React build replaces it, the root serves the existing page from the repository root.
+# Local fallback for developers running the API without a built React frontend.
 LEGACY_PAGE = REPO_ROOT / 'index.html'
-K8S_NAME = app_v2.K8S_NAME
-KubeError = app_v2.KubeError
 
 SECURITY_HEADERS = {
     'Cache-Control': 'no-store',
@@ -92,20 +89,6 @@ class QueryIn(BaseModel):
     expr: str = Field(max_length=EXPR_MAX * 4)
     minutes: int = 60
     step: int = 60
-
-
-def _json(status, data):
-    return JSONResponse(status_code=status, content=data)
-
-
-def _error(status, message):
-    return JSONResponse(status_code=status, content={'error': message})
-
-
-def _view(state, cluster):
-    """Cluster view from ?cluster=, default downstream. None if unknown."""
-    name = cluster or 'downstream'
-    return name if name in state.kube_views else None
 
 
 def _log_query(state, kind, namespace, q, exact, limit, cluster, pod, minutes=60):
@@ -250,40 +233,14 @@ def create_app(state):
         except Exception:
             return _error(502, 'Query failed. Check the data source and the expression.')
 
+    app.include_router(kubernetes_router(state))
+
     @app.get('/api/gpu')
     def gpu():
         try:
             return _json(200, state.kube.gpu_devices())
         except Exception:
             return _error(502, 'GPU data unavailable. Check kubectl access to the gpu-operator namespace.')
-
-    @app.get('/api/pod')
-    def pod(namespace: str = '', name: str = '', cluster: str = ''):
-        view = _view(state, cluster)
-        if view is None:
-            return _error(400, 'Unknown cluster.')
-        if not (K8S_NAME.fullmatch(namespace) and K8S_NAME.fullmatch(name)):
-            return _error(400, 'Pod and namespace names must be valid Kubernetes names.')
-        try:
-            return _json(200, state.kube_views[view].pod_detail(namespace, name))
-        except KubeError as e:
-            return _error(502, str(e))
-        except Exception:
-            return _error(502, 'Pod details unavailable. Check kubectl access and that the pod exists.')
-
-    @app.get('/api/pod-inspect')
-    def inspect_pod(namespace: str, name: str, cluster: str = '', uid: str = '', section: str = 'details'):
-        view = _view(state, cluster)
-        if view is None:
-            return _error(400, 'Unknown cluster.')
-        try:
-            return _json(200, pod_inspection.inspect(state.kube_views[view], namespace, name, uid, section))
-        except ValueError:
-            return _error(400, 'Invalid pod, namespace or section.')
-        except KubeError as e:
-            return _error(502, str(e))
-        except Exception:
-            return _error(502, 'Pod inspection unavailable. Check access and pod identity.')
 
     @app.post('/api/terminal')
     def terminal(body: CommandIn):
@@ -301,6 +258,9 @@ def create_app(state):
         except Exception:
             return _error(502, 'Command failed. Check kubectl access for this cluster.')
 
+    # Older clients and normally configured dashboards keep the existing response shape.
+    provider_flags = {'runaiEnabled': False} if state.api is None else {}
+
     @app.post('/api/login')
     def login(body: LoginIn):
         if state.auth is None:
@@ -311,7 +271,7 @@ def create_app(state):
             return _error(429, 'Too many failed sign-in attempts. Wait a minute and try again.')
         if token is None:
             return _error(401, 'Wrong user name or password.')
-        response = JSONResponse({'ok': True, 'user': state.auth.username}, headers=SECURITY_HEADERS)
+        response = JSONResponse({'ok': True, 'user': state.auth.username, **provider_flags}, headers=SECURITY_HEADERS)
         # HttpOnly keeps scripts from reading it; SameSite=Strict keeps other sites from sending it.
         response.set_cookie(auth_module.COOKIE, token, httponly=True, samesite='strict', path='/')
         return response
@@ -320,8 +280,11 @@ def create_app(state):
     def session(request: Request):
         enabled = state.auth is not None
         signed_in = enabled and state.auth.valid(request.cookies.get(auth_module.COOKIE))
-        return _json(200, {'enabled': enabled, 'authenticated': bool(signed_in or not enabled),
-                           'user': state.auth.username if signed_in else None})
+        payload = {'enabled': enabled, 'authenticated': bool(signed_in or not enabled),
+                   'user': state.auth.username if signed_in else None}
+        if payload['authenticated']:
+            payload.update(provider_flags)
+        return _json(200, payload)
 
     @app.post('/api/logout')
     def logout(request: Request):
@@ -386,83 +349,6 @@ def create_app(state):
     def log_insights(namespace: str = '', q: str = '', exact: str = '', limit: str = '',
                      pod: str = '', cluster: str = ''):
         return _log_query(state, 'insights', namespace, q, exact, limit, cluster, pod)
-
-    @app.get('/api/resources')
-    def resources(cluster: str = '', resource: str = '', namespace: str = '', cursor: str = ''):
-        view = _view(state, cluster)
-        if view is None:
-            return _error(400, 'Unknown cluster.')
-        try:
-            return _json(200, list_resources(state.kube_views[view], resource, namespace, cursor))
-        except ValueError as e:
-            return _error(400, str(e))
-        except KubeError as e:
-            return _error(502, str(e))
-        except Exception:
-            return _error(502, 'Resource data unavailable.')
-
-    @app.get('/api/deployment-events')
-    def deployment_history(namespace: str, name: str, cluster: str = '', uid: str = ''):
-        view = _view(state, cluster)
-        if view is None:
-            return _error(400, 'Unknown cluster.')
-        try:
-            return _json(200, deployment_events(state.kube_views[view], namespace, name, uid))
-        except ValueError:
-            return _error(400, 'Invalid deployment, UID or namespace.')
-        except KubeError as e:
-            return _error(502, str(e))
-        except Exception:
-            return _error(502, 'Deployment events unavailable.')
-
-    @app.get('/api/resource-yaml')
-    def manifest(cluster: str = '', resource: str = '', namespace: str = '', name: str = '', uid: str = ''):
-        view = _view(state, cluster)
-        if view is None:
-            return _error(400, 'Unknown cluster.')
-        try:
-            return _json(200, resource_yaml(state.kube_views[view], resource, namespace, name, uid))
-        except ValueError:
-            return _error(400, 'Invalid resource, name or namespace.')
-        except KubeError as e:
-            return _error(502, str(e))
-        except Exception:
-            return _error(502, 'Resource YAML unavailable.')
-
-    @app.get('/api/kubernetes')
-    def kubernetes(cluster: str = ''):
-        view = _view(state, cluster)
-        if view is None:
-            return _error(400, 'Unknown cluster.')
-        try:
-            return _json(200, state.kube_views[view].snapshot())
-        except Exception:
-            return _error(502, 'Kubernetes data unavailable. Check kubectl and the context.')
-
-    @app.get('/api/namespaces')
-    def namespaces(cluster: str = ''):
-        view = _view(state, cluster)
-        if view is None:
-            return _error(400, 'Unknown cluster.')
-        try:
-            return _json(200, state.kube_views[view].namespace_names())
-        except Exception:
-            return _error(502, 'Namespace list unavailable. Check kubectl access to the cluster.')
-
-    @app.get('/api/workloads-health')
-    def workloads_health(cluster: str = ''):
-        view = _view(state, cluster)
-        if view is None:
-            return _error(400, 'Unknown cluster.')
-        try:
-            cfg = state.dash_config
-            enabled = cfg.namespaces(view)  # reads the config first, so cfg.error is current
-            data = state.kube_views[view].workloads_health(enabled, cfg.thresholds())
-            data['configError'] = cfg.error or (
-                None if enabled else 'No namespaces are enabled for the %s cluster in the config file.' % view)
-            return _json(200, data)
-        except Exception:
-            return _error(502, 'Workload health unavailable. Check kubectl access to the configured namespaces.')
 
     @app.get('/api/storage')
     def storage(cluster: str = ''):
@@ -570,6 +456,8 @@ def create_app(state):
 
     @app.get('/api/metrics')
     def metrics():
+        if state.api is None:
+            return _error(503, 'Run:ai is disabled for this dashboard.')
         try:
             return _json(200, state.api.metrics(state.projects))
         except Exception:
@@ -594,6 +482,8 @@ def create_app(state):
 
     @app.get('/api/workloads')
     def workloads():
+        if state.api is None:
+            return _error(503, 'Run:ai is disabled for this dashboard.')
         try:
             rows = state.api.workloads(state.projects)
             return _json(200, {

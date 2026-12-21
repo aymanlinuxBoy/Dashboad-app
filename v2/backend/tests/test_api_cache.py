@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from api.app import create_app  # noqa: E402
 from api.cache import TTLCache  # noqa: E402
-from api.legacy import app_v2  # noqa: E402
+from dashboard_core.kube_types import KubeError  # noqa: E402
 from api.state import State  # noqa: E402
 
 HOST = '127.0.0.1:8088'
@@ -29,7 +29,7 @@ class CountingLoki:
         self.calls += 1
         if self.fail_next:
             self.fail_next = False
-            raise app_v2.KubeError('loki down')
+            raise KubeError('loki down')
         return {'namespace': ns_prefix or '*', 'text': text, 'limit': limit, 'call': self.calls}
 
 

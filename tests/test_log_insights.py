@@ -3,18 +3,14 @@ Standard library only; no cluster or Loki needed.
 
 Run from the repository root:  python3 -m unittest discover -s tests -v
 """
-import importlib.util
 import json
 import os
 import unittest
-from pathlib import Path
 from unittest import mock
 from urllib.parse import unquote_plus
 
-ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location('app_v2', ROOT / 'app-v2.py')
-app = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(app)
+from dashboard_core.log_insights import LogAgent, LogInsights, analyze_logs, log_signature, redact
+from dashboard_core.loki import Loki
 
 
 def loki_stream(entries):
@@ -34,10 +30,10 @@ class FakeCompleted:
 
 class AllNamespaceQuery(unittest.TestCase):
     def setUp(self):
-        self.loki = app.Loki('kubectl', 'upstream', 'downstream')
+        self.loki = Loki('kubectl', 'upstream', 'downstream')
 
     def run_query(self, ns_prefix, stdout, **kw):
-        with mock.patch.object(app.subprocess, 'run', return_value=FakeCompleted(stdout)) as run:
+        with mock.patch('dashboard_core.loki.subprocess.run', return_value=FakeCompleted(stdout)) as run:
             result = self.loki.query(ns_prefix, **kw)
         logql = unquote_plus(run.call_args[0][0][-1])
         return result, logql
@@ -64,20 +60,20 @@ class AllNamespaceQuery(unittest.TestCase):
 
 class Signatures(unittest.TestCase):
     def test_ids_numbers_and_addresses_collapse(self):
-        a = app.log_signature('timeout after 30s calling 10.0.0.5:8080 request 3f2a9c1b8e7d')
-        b = app.log_signature('timeout after 45s calling 10.0.1.9:8080 request 9ab01c77f0e2')
+        a = log_signature('timeout after 30s calling 10.0.0.5:8080 request 3f2a9c1b8e7d')
+        b = log_signature('timeout after 45s calling 10.0.1.9:8080 request 9ab01c77f0e2')
         self.assertEqual(a, b)
 
     def test_timestamps_collapse(self):
-        a = app.log_signature('time=2026-12-02T00:44:35.536Z level=ERROR msg="Scrape commit failed"')
-        b = app.log_signature('time=2026-12-02T01:02:11.004Z level=ERROR msg="Scrape commit failed"')
-        c = app.log_signature('E1202 00:44:32.936053 1 controller.go:495] "Reconciler error"')
-        d = app.log_signature('E1202 09:10:01.000001 1 controller.go:495] "Reconciler error"')
+        a = log_signature('time=2026-12-02T00:44:35.536Z level=ERROR msg="Scrape commit failed"')
+        b = log_signature('time=2026-12-02T01:02:11.004Z level=ERROR msg="Scrape commit failed"')
+        c = log_signature('E1202 00:44:32.936053 1 controller.go:495] "Reconciler error"')
+        d = log_signature('E1202 09:10:01.000001 1 controller.go:495] "Reconciler error"')
         self.assertEqual(a, b)
         self.assertEqual(c, d)
 
     def test_different_messages_stay_apart(self):
-        self.assertNotEqual(app.log_signature('disk full'), app.log_signature('connection refused'))
+        self.assertNotEqual(log_signature('disk full'), log_signature('connection refused'))
 
 
 class Analyzer(unittest.TestCase):
@@ -90,7 +86,7 @@ class Analyzer(unittest.TestCase):
                  self.line('WARN', 'cache warm-up slow'),
                  self.line('INFO', 'all good')]
         pods = [{'namespace': 'runai', 'pod': 'a', 'lines': 5, 'errors': 1}]
-        report = app.analyze_logs(lines, pods, 'downstream', 'all namespaces', 60)
+        report = analyze_logs(lines, pods, 'downstream', 'all namespaces', 60)
         self.assertEqual(report['problemLines'], 3)
         top = report['findings'][0]
         self.assertEqual(top['title'], 'Connection refused')
@@ -101,11 +97,11 @@ class Analyzer(unittest.TestCase):
 
     def test_critical_findings_sort_first(self):
         lines = [self.line('WARN', 'slow start'), self.line('FATAL', 'panic: nil pointer')]
-        report = app.analyze_logs(lines, [], 'downstream', 'runai', 60)
+        report = analyze_logs(lines, [], 'downstream', 'runai', 60)
         self.assertEqual(report['findings'][0]['severity'], 'critical')
 
     def test_empty_input(self):
-        report = app.analyze_logs([], [], 'upstream', 'all namespaces', 60)
+        report = analyze_logs([], [], 'upstream', 'all namespaces', 60)
         self.assertEqual(report['findings'], [])
         self.assertEqual(report['hotspots'], [])
 
@@ -113,7 +109,7 @@ class Analyzer(unittest.TestCase):
 class AiReview(unittest.TestCase):
     def test_disabled_without_key(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            agent = app.LogAgent()
+            agent = LogAgent()
         self.assertFalse(agent.enabled)
 
     def test_insights_without_key_return_rule_findings_only(self):
@@ -124,7 +120,7 @@ class AiReview(unittest.TestCase):
             'pods': [{'namespace': 'runai', 'pod': 'p', 'lines': 1, 'errors': 1}],
             'cluster': 'downstream', 'windowMinutes': 60}
         with mock.patch.dict(os.environ, {}, clear=True):
-            insights = app.LogInsights(fake_loki, app.LogAgent())
+            insights = LogInsights(fake_loki, LogAgent())
             report = insights.report('downstream', 'downstream', 'runai', '', False, 100)
         self.assertEqual(report['ai'], {'enabled': False})
         self.assertEqual(report['findings'][0]['title'], 'Out of memory')
@@ -133,16 +129,16 @@ class AiReview(unittest.TestCase):
     def test_review_failure_keeps_rule_findings(self):
         fake_loki = mock.Mock()
         fake_loki.query.return_value = {'lines': [], 'pods': [], 'cluster': 'local', 'windowMinutes': 60}
-        agent = app.LogAgent()
+        agent = LogAgent()
         agent.key = 'test-key'
         with mock.patch.object(agent, 'review', side_effect=OSError('offline')):
-            report = app.LogInsights(fake_loki, agent).report('upstream', 'local', None, '', False, 100)
+            report = LogInsights(fake_loki, agent).report('upstream', 'local', None, '', False, 100)
         self.assertTrue(report['ai']['enabled'])
         self.assertIn('AI review failed', report['ai']['error'])
         self.assertEqual(report['namespace'], 'all namespaces')
 
     def test_redaction_removes_emails_ips_and_tokens(self):
-        text = app.redact('user bob@example.com from 10.1.2.3 token=abc123 Bearer xyz')
+        text = redact('user bob@example.com from 10.1.2.3 token=abc123 Bearer xyz')
         self.assertNotIn('bob@example.com', text)
         self.assertNotIn('10.1.2.3', text)
         self.assertNotIn('abc123', text)

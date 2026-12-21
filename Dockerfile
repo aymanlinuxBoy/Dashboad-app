@@ -17,6 +17,7 @@ COPY --from=kubectl /kubectl /usr/local/bin/kubectl
 RUN useradd --create-home --home-dir /home/appuser --uid 10001 appuser
 WORKDIR /app
 COPY app-v2.py index.html entrypoint.sh ./
+COPY dashboard_core/ ./dashboard_core/
 # Default monitored-namespace config, so the tab works without a mounted ConfigMap.
 COPY config/ ./config/
 RUN chmod +x entrypoint.sh

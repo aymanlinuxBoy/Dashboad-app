@@ -3,9 +3,10 @@
 Both servers get the same fake clients, so no Run:ai, kubectl or Loki is needed. Requires
 requirements-dev.txt (FastAPI's TestClient uses httpx).
 
-Run from the repository root:  python3 -m unittest discover -s tests -v
+Run from v2/backend:  python3 -m unittest discover -s tests -v
 """
 import json
+import runpy
 import sys
 import threading
 import unittest
@@ -21,9 +22,12 @@ sys.path.insert(0, str(ROOT))
 from fastapi.testclient import TestClient  # noqa: E402
 
 from api.app import create_app  # noqa: E402
-from api.legacy import app_v2  # noqa: E402
+from api import REPO_ROOT
+from dashboard_core.kube_types import KubeError  # noqa: E402
 from api.state import State  # noqa: E402
 
+# Only the parity suite needs the standalone HTTP handler.
+Handler = runpy.run_path(str(REPO_ROOT / 'app-v2.py'))['Handler']
 HOST = '127.0.0.1:8088'
 
 
@@ -39,7 +43,7 @@ class FakeKube:
 
     def pod_detail(self, namespace, name):
         if name == 'missing':
-            raise app_v2.KubeError('pod not found')
+            raise KubeError('pod not found')
         return {'namespace': namespace, 'name': name}
 
     def gpu_devices(self):
@@ -109,7 +113,7 @@ def make_state(allowed=None, fail_runai=False):
 
 def legacy_server(state):
     """Runs the stdlib Handler with the same attributes app-v2.py's main() sets on its server."""
-    server = ThreadingHTTPServer(('127.0.0.1', 0), app_v2.Handler)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     for key, value in vars(state).items():
         setattr(server, key, value)
     thread = threading.Thread(target=server.serve_forever, daemon=True)

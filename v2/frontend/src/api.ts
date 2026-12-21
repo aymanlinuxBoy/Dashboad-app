@@ -19,9 +19,9 @@ export class ApiError extends Error {
   }
 }
 
-export async function getJson<T>(path: string, params: Record<string, string> = {}): Promise<T> {
+export async function getJson<T>(path: string, params: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
   const query = new URLSearchParams(params).toString()
-  const response = await fetch(query ? `${path}?${query}` : path)
+  const response = await fetch(query ? `${path}?${query}` : path, { signal })
   announceIfSignedOut(response)
   const body = await response.json().catch(() => null)
   if (!response.ok) {

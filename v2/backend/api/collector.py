@@ -102,10 +102,12 @@ def build_jobs(state, log_prewarm_seconds=0.0):
         raise ValueError('LOG_PREWARM_SECONDS (%s) must not exceed LOG_CACHE_SECONDS (%s), '
                          'or the warmed logs would expire before they are used.'
                          % (log_prewarm_seconds, state.log_ttl))
-    jobs = [
-        Job('runai-metrics', 25, lambda: state.api.metrics(state.projects)),       # cache 30 s
-        Job('runai-workloads', 25, lambda: state.api.workloads(state.projects)),   # cache 30 s
-    ]
+    jobs = []
+    if state.api is not None:
+        jobs += [
+            Job('runai-metrics', 25, lambda: state.api.metrics(state.projects)),       # cache 30 s
+            Job('runai-workloads', 25, lambda: state.api.workloads(state.projects)),   # cache 30 s
+        ]
     for view, kube in state.kube_views.items():
         jobs += [
             Job(view + '-snapshot', 25, kube.snapshot),                             # cache 30 s

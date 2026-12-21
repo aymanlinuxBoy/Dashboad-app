@@ -6,9 +6,7 @@ from urllib.parse import quote, urlencode
 
 import yaml
 
-from api.legacy import app_v2
-
-KubeError = app_v2.KubeError
+from dashboard_core.kube_types import K8S_NAME, KubeError
 
 
 def resource_summary(resource, obj):
@@ -202,7 +200,7 @@ def resource_events(kube, namespace, uid):
 
 
 def deployment_events(kube, namespace, name, uid):
-    if not uid or not app_v2.K8S_NAME.fullmatch(name):
+    if not uid or not K8S_NAME.fullmatch(name):
         raise ValueError('Invalid deployment identity.')
     deployment = _get_resource(kube, 'deployments.apps', namespace, name, uid)
     return resource_events(kube, namespace, deployment['metadata']['uid'])

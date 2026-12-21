@@ -2,6 +2,17 @@
 
 Read-only Run:ai + Kubernetes monitoring dashboard. See `AGENTS.md` for architecture and routes.
 
+## Where to make changes
+
+- The React dashboard lives in [v2/frontend](v2/frontend) and its FastAPI server in
+  [v2/backend/api](v2/backend/api). The [Kubernetes resource guide](v2/RESOURCE_BROWSER.md)
+  maps the browser, inspectors and API routes to their tests.
+- The original dashboard uses [app-v2.py](app-v2.py) to serve [index.html](index.html).
+- Both servers import [dashboard_core](dashboard_core) for Run:ai, Kubernetes, Prometheus
+  and Loki data. Keep shared provider code independent of either HTTP server and use only
+  the Python standard library there. Run `python3 -m unittest discover -s tests` from the
+  repository root and both v2 checks in the resource guide after changing shared code.
+
 ## Running locally
 
 ```
@@ -16,6 +27,19 @@ at `http://127.0.0.1:8088`. All CLI flags have an equivalent env var (e.g. `--ku
 The v2 server (`python3 -m api`, run from `v2/backend`) also asks for a dashboard sign-in password
 (at least 12 characters). Set `DASHBOARD_PASSWORD` (and optionally `DASHBOARD_USER`, default `admin`)
 to skip the prompt; in a container it is required, because there is no terminal to ask on.
+
+To run the React dashboard locally with your kubeconfig and no Run:ai credentials,
+use the following commands after installing the v2 dependencies. The dashboard still
+prompts for its own sign-in password.
+
+```sh
+(cd v2/frontend && npm run build)
+(cd v2/backend && FRONTEND_DIST=../frontend/dist .venv/bin/python -m api --no-runai --port 8093)
+```
+
+Open [the local preview](http://127.0.0.1:8093). This mode skips Run:ai queries and
+background jobs. Kubernetes supplies node readiness, CPU and memory usage, pod counts,
+and allocatable GPUs. Restart without `--no-runai` to enable Run:ai inventory and quotas.
 
 ## Running in Docker
 
@@ -64,10 +88,10 @@ To deploy one dashboard manually, open **Actions**, select its workflow below, c
 
 | Workflow | App-specific changes that deploy on `main` | Docker Hub image | ConfigMap |
 | --- | --- | --- | --- |
-| [runai-dashboard](.github/workflows/runai-dashboard.yml) | `index.html`, `Dockerfile`, manifests 06–08 | `aimocont2020/dashboard-runai` | `dashboard-config` |
+| [runai-dashboard](.github/workflows/runai-dashboard.yml) | `app-v2.py`, `index.html`, `Dockerfile`, manifests 06–08 | `aimocont2020/dashboard-runai` | `dashboard-config` |
 | [dashboard-v2](.github/workflows/dashboard-v2.yml) | React frontend, FastAPI code or runtime dependencies, `Dockerfile.v2`, manifests 10–13 | `aimocont2020/dashboard-v2` | `dashboard-v2-config` |
 
-Both images use `app-v2.py`, `entrypoint.sh`, `config/dashboard.json`, and the build context defined by
+Both images use `dashboard_core/`, `entrypoint.sh`, `config/dashboard.json`, and the build context defined by
 `.dockerignore`. Changing any of these on `main` starts both workflows independently. A pull request
 to `main` runs the affected checks and image builds, including for changes to tests and workflow files.
 Pull requests and manual runs on other branches do not publish images or deploy.
@@ -86,6 +110,24 @@ An administrator manages the namespace, RBAC, Secrets, `09-ci-deployer.yaml` and
 `clusterrole-upstream.yaml` separately. The workflows do not prune cluster resources.
 
 ## dashboard-v2 (React + FastAPI)
+
+For a walkthrough of the React components, API routes and local checks, see
+[Developing Kubernetes resources](v2/RESOURCE_BROWSER.md#developing-kubernetes-resources).
+
+### Overview lists
+
+On **Overview**, select **GPU workloads** or **GPU nodes** to jump to the matching
+list. The same section contains **Projects & quotas** and **All pods**.
+Select a project's GPU workload count to filter by project, or a pod name to inspect it.
+
+- GPU workloads include Run:ai jobs with a positive GPU request, including fractions,
+  or a linked pod requesting a GPU. Each job counts once, regardless of pod count or phase.
+- GPU nodes include hosts reporting GPUs through Kubernetes or Run:ai. The two counts
+  are separate because Kubernetes reports allocatable capacity.
+- Quota and allocation show the latest Run:ai sample when available. Values from the
+  current Kubernetes project are marked **Kubernetes**. A dash indicates missing data.
+
+### Deploying dashboard-v2
 
 Runs next to the original `runai-dashboard` and reuses its ServiceAccount, RBAC and provider credentials.
 Create the `dashboard-v2-login` Secret as described in [11-deployment.yaml](deploy/k8s/v2/11-deployment.yaml)

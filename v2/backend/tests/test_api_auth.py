@@ -84,9 +84,9 @@ class AuthUnit(unittest.TestCase):
             Auth('', PASSWORD)
 
 
-def make_client(enabled=True):
+def make_client(enabled=True, runai=True):
     kube = SimpleNamespace(kubectl='/bin/echo', context='downstream')
-    state = State(api=None, projects=None, kube=kube, kube_views={'downstream': kube, 'upstream': kube},
+    state = State(api=SimpleNamespace() if runai else None, projects=None, kube=kube, kube_views={'downstream': kube, 'upstream': kube},
                   dash_config=None, loki_cluster={'downstream': 'downstream', 'upstream': 'local'},
                   loki=None, insights=None, allowed_hosts={HOST},
                   auth=Auth(USER, PASSWORD) if enabled else None)
@@ -139,6 +139,18 @@ class Routes(unittest.TestCase):
         sign_in(self.client)
         self.assertEqual(self.client.post('/api/logout', headers={'host': HOST}).status_code, 200)
         self.assertEqual(self.get('/api/datasources').status_code, 401)
+
+    def test_no_runai_requires_sign_in_and_reports_disabled_provider(self):
+        client = make_client(runai=False)
+        headers = {'host': HOST}
+        self.assertNotIn('runaiEnabled', client.get('/api/session', headers=headers).json())
+        self.assertEqual(client.get('/api/metrics', headers=headers).status_code, 401)
+        self.assertIs(sign_in(client).json()['runaiEnabled'], False)
+        self.assertIs(client.get('/api/session', headers=headers).json()['runaiEnabled'], False)
+        for path in ('/api/metrics', '/api/workloads'):
+            response = client.get(path, headers=headers)
+            self.assertEqual(response.status_code, 503)
+            self.assertIn('disabled', response.json()['error'])
 
     def test_a_forged_cookie_does_not_work(self):
         self.client.cookies.set(auth_module.COOKIE, 'forged-token')

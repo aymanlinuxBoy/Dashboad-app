@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { deploymentPods } from '../src/deploymentPods.ts'
+import { deploymentPods } from '../src/kubernetes/deploymentPods.ts'
 
 const row = (uid, controllerUid, namespace = 'app') => ({ namespace, uid, controllerUid, name: 'web-' + uid })
 const deployment = row('d')

@@ -4,7 +4,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from api.legacy import app_v2
+from dashboard_core.kube_types import K8S_NAME, KubeError, qty
 from api.resources import resource_events, resource_summary
 
 
@@ -92,7 +92,7 @@ def usage(kube, namespace, name, start):
     rows = {}
     for c in data['containers']:
         values = c.get('usage') or {}
-        rows[c['name']] = {k: round(app_v2.qty(values[k]) * factor, 3)
+        rows[c['name']] = {k: round(qty(values[k]) * factor, 3)
                            for k, factor in [('cpu', 1000), ('memory', 1 / 2**20)] if values.get(k)}
     return {'containers': rows, 'timestamp': data['timestamp']}
 
@@ -124,20 +124,20 @@ def metrics(kube, meta):
         for key, task in tasks.items():
             try:
                 result[key] = task.result()
-            except (app_v2.KubeError, KeyError, ValueError, TypeError, IndexError, OSError):
+            except (KubeError, KeyError, ValueError, TypeError, IndexError, OSError):
                 result['errors'].append(key)
     return result
 
 
 def inspect(kube, namespace, name, uid, section):
-    if (section not in ('details', 'metrics', 'events') or not app_v2.K8S_NAME.fullmatch(name)
-            or not app_v2.K8S_NAME.fullmatch(namespace) or len(namespace) > 63 or '.' in namespace):
+    if (section not in ('details', 'metrics', 'events') or not K8S_NAME.fullmatch(name)
+            or not K8S_NAME.fullmatch(namespace) or len(namespace) > 63 or '.' in namespace):
         raise ValueError('Invalid pod request')
     pod = kube._run(['get', 'pod', name, '-n', namespace, '-o', 'json'])
     meta = pod['metadata']
     if (meta['name'] != name or meta['namespace'] != namespace or not meta.get('uid')
             or (uid and uid != meta['uid'])):
-        raise app_v2.KubeError('Pod identity changed. Refresh the list and select it again.')
+        raise KubeError('Pod identity changed. Refresh the list and select it again.')
     if section == 'events':
         return resource_events(kube, namespace, meta['uid'])
     if section == 'metrics':

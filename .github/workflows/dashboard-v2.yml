@@ -14,8 +14,7 @@ on:
       - 'deploy/k8s/v2/11-deployment.yaml'
       - 'deploy/k8s/v2/12-service.yaml'
       - 'deploy/k8s/v2/13-ingress.yaml'
-      # FastAPI still imports the shared providers from app-v2.py.
-      - 'app-v2.py'
+      - 'dashboard_core/**'
       - 'entrypoint.sh'
       - 'config/dashboard.json'
       - '.dockerignore'
@@ -26,6 +25,8 @@ on:
       - 'v2/backend/**'
       - 'Dockerfile.v2'
       - 'deploy/k8s/v2/1[0123]-*.yaml'
+      - 'dashboard_core/**'
+      # The parity tests compare FastAPI responses with the original HTTP handler.
       - 'app-v2.py'
       - 'entrypoint.sh'
       - 'config/dashboard.json'

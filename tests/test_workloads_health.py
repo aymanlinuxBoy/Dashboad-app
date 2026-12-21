@@ -2,7 +2,6 @@
 
 Run from the repository root:  python3 -m unittest discover -s tests -v
 """
-import importlib.util
 import json
 import os
 import tempfile
@@ -11,11 +10,13 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location('app_v2', ROOT / 'app-v2.py')
-app = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(app)
+from dashboard_core.config import DEFAULT_THRESHOLDS, DashboardConfig, _parse_dashboard_config
+from dashboard_core.kube_types import KubeError
+from dashboard_core.kubernetes import Kube
+from dashboard_core.runai import Runai
+from dashboard_core.workload_health import _owned_by
 
+ROOT = Path(__file__).resolve().parent.parent
 REAL_CONFIG = ROOT / 'config' / 'dashboard.json'
 
 
@@ -27,7 +28,7 @@ def valid(**overrides):
 
 class ParseConfig(unittest.TestCase):
     def test_shipped_config_parses_with_per_cluster_lists(self):
-        cfg = app._parse_dashboard_config(REAL_CONFIG.read_text())
+        cfg = _parse_dashboard_config(REAL_CONFIG.read_text())
         self.assertIn('runai', cfg['clusters']['downstream']['namespaces'])
         self.assertNotIn('kube-system', cfg['clusters']['downstream']['namespaces'])  # set to false
         self.assertNotIn('runai', cfg['clusters']['upstream']['namespaces'])  # not on upstream
@@ -35,27 +36,27 @@ class ParseConfig(unittest.TestCase):
 
     def test_rejects_non_boolean_toggle(self):
         with self.assertRaises(ValueError):
-            app._parse_dashboard_config(valid(clusters={'downstream': {'namespaces': {'runai': 'yes'}}}))
+            _parse_dashboard_config(valid(clusters={'downstream': {'namespaces': {'runai': 'yes'}}}))
 
     def test_rejects_invalid_namespace_name(self):
         with self.assertRaises(ValueError):
-            app._parse_dashboard_config(valid(clusters={'downstream': {'namespaces': {'Bad_Name': True}}}))
+            _parse_dashboard_config(valid(clusters={'downstream': {'namespaces': {'Bad_Name': True}}}))
 
     def test_rejects_unknown_cluster_and_unknown_keys(self):
         with self.assertRaises(ValueError):
-            app._parse_dashboard_config(valid(clusters={'staging': {'namespaces': {'runai': True}}}))
+            _parse_dashboard_config(valid(clusters={'staging': {'namespaces': {'runai': True}}}))
         with self.assertRaises(ValueError):
-            app._parse_dashboard_config(json.dumps({'clusters': {}, 'extra': 1}))
+            _parse_dashboard_config(json.dumps({'clusters': {}, 'extra': 1}))
 
     def test_rejects_bad_thresholds(self):
         for bad in ({'restartWarnAt': -1}, {'restartWarnAt': 'three'}, {'restartWarnAt': True},
                     {'notAThreshold': 2}):
             with self.assertRaises(ValueError, msg=str(bad)):
-                app._parse_dashboard_config(valid(thresholds=bad))
+                _parse_dashboard_config(valid(thresholds=bad))
 
     def test_rejects_invalid_json(self):
         with self.assertRaises(ValueError):
-            app._parse_dashboard_config('{"clusters": ')
+            _parse_dashboard_config('{"clusters": ')
 
 
 class ConfigFile(unittest.TestCase):
@@ -73,13 +74,13 @@ class ConfigFile(unittest.TestCase):
             os.utime(self.path, (t, t))
 
     def test_missing_file_reports_error_and_monitors_nothing(self):
-        cfg = app.DashboardConfig(self.path)
+        cfg = DashboardConfig(self.path)
         self.assertEqual(cfg.namespaces('downstream'), [])
         self.assertIn('no config file', cfg.error)
 
     def test_invalid_edit_keeps_last_good_configuration(self):
         self.write(valid(), bump=0)
-        cfg = app.DashboardConfig(self.path)
+        cfg = DashboardConfig(self.path)
         self.assertEqual(cfg.namespaces('downstream'), ['runai'])
         self.assertIsNone(cfg.error)
         self.write('{"clusters": {"downstream": {"namespaces": {"runai": "maybe"}}}}', bump=5)
@@ -88,7 +89,7 @@ class ConfigFile(unittest.TestCase):
 
     def test_fixing_the_file_clears_the_error(self):
         self.write('not json', bump=0)
-        cfg = app.DashboardConfig(self.path)
+        cfg = DashboardConfig(self.path)
         cfg.get()  # the error is recorded when the file is read
         self.assertIsNotNone(cfg.error)
         self.write(valid(), bump=5)
@@ -97,7 +98,7 @@ class ConfigFile(unittest.TestCase):
 
     def test_unknown_cluster_has_no_namespaces(self):
         self.write(valid(), bump=0)
-        self.assertEqual(app.DashboardConfig(self.path).namespaces('upstream'), [])
+        self.assertEqual(DashboardConfig(self.path).namespaces('upstream'), [])
 
 
 class OwnerMatching(unittest.TestCase):
@@ -106,17 +107,17 @@ class OwnerMatching(unittest.TestCase):
         return {'metadata': {'name': 'p', 'ownerReferences': [{'kind': owner_kind, 'name': owner_name}]}}
 
     def test_deployment_claims_only_its_replicaset(self):
-        owned = app.Kube._owned_by
+        owned = _owned_by
         self.assertTrue(owned(self.pod('ReplicaSet', 'web-7d9f8'), 'Deployment', 'web'))
         self.assertFalse(owned(self.pod('ReplicaSet', 'web-api-5c4b'), 'Deployment', 'web'))
 
     def test_daemonset_pods_are_not_claimed_by_a_deployment_of_the_same_name(self):
-        owned = app.Kube._owned_by
+        owned = _owned_by
         self.assertFalse(owned(self.pod('DaemonSet', 'web'), 'Deployment', 'web'))
         self.assertTrue(owned(self.pod('DaemonSet', 'web'), 'DaemonSet', 'web'))
 
 
-class FakeKube(app.Kube):
+class FakeKube(Kube):
     """Kube that answers from a fixed table instead of calling kubectl."""
 
     def __init__(self, namespaces, items_by_ns, existing):
@@ -128,7 +129,7 @@ class FakeKube(app.Kube):
             return {'items': [{'metadata': {'name': n}} for n in self.existing]}
         ns = args[args.index('-n') + 1]
         if ns not in self.items_by_ns:
-            raise app.KubeError('kubectl error (exit 1)')
+            raise KubeError('kubectl error (exit 1)')
         return {'items': self.items_by_ns[ns]}
 
 
@@ -162,7 +163,7 @@ class WorkloadsHealth(unittest.TestCase):
 
     def test_healthy_and_crashing_workloads(self):
         kube = FakeKube(['ns1'], {'ns1': self.items}, existing=['ns1'])
-        result = kube.workloads_health(['ns1'], app.DEFAULT_THRESHOLDS)
+        result = kube.workloads_health(['ns1'], DEFAULT_THRESHOLDS)
         by = {w['name']: w for w in result['workloads']}
         self.assertIsNone(by['healthy']['severity'])
         self.assertEqual(by['crashing']['severity'], 'critical')
@@ -171,7 +172,7 @@ class WorkloadsHealth(unittest.TestCase):
 
     def test_missing_namespace_is_reported_and_skipped(self):
         kube = FakeKube(['ns1'], {'ns1': self.items}, existing=['ns1'])
-        result = kube.workloads_health(['ns1', 'gone'], app.DEFAULT_THRESHOLDS)
+        result = kube.workloads_health(['ns1', 'gone'], DEFAULT_THRESHOLDS)
         self.assertEqual(result['notFound'], ['gone'])
         self.assertEqual(result['errors'], {})
         self.assertTrue(result['workloads'])
@@ -188,7 +189,7 @@ class WorkloadsHealth(unittest.TestCase):
         names = ['n%d' % i for i in range(7)]
         kube = SlowKube(names, {n: self.items for n in names}, existing=names)
         started = time.monotonic()
-        result = kube.workloads_health(names, app.DEFAULT_THRESHOLDS)
+        result = kube.workloads_health(names, DEFAULT_THRESHOLDS)
         elapsed = time.monotonic() - started
         # Sequential would be 7 * 0.3 = 2.1s; with 5 workers it is two rounds, about 0.6s.
         self.assertLess(elapsed, 1.5, 'namespace calls look sequential (%.2fs)' % elapsed)
@@ -197,14 +198,14 @@ class WorkloadsHealth(unittest.TestCase):
 
     def test_one_failing_namespace_does_not_blank_the_others(self):
         kube = FakeKube(['ns1', 'ns2'], {'ns1': self.items}, existing=['ns1', 'ns2'])
-        result = kube.workloads_health(['ns1', 'ns2'], app.DEFAULT_THRESHOLDS)
+        result = kube.workloads_health(['ns1', 'ns2'], DEFAULT_THRESHOLDS)
         self.assertIn('ns2', result['errors'])
         self.assertTrue(result['workloads'])
 
 
 class StaleWhileRevalidate(unittest.TestCase):
     def setUp(self):
-        self.kube = app.Kube('kubectl', 'test')
+        self.kube = Kube('kubectl', 'test')
         self.calls = []
 
     def compute(self, value, delay=0.0, fail=False):
@@ -258,7 +259,7 @@ class StaleWhileRevalidate(unittest.TestCase):
 
 class CachedClients(unittest.TestCase):
     def test_runai_workload_list_is_cached(self):
-        api = app.Runai('id', 'secret', 'http://x')
+        api = Runai('id', 'secret', 'http://x')
         calls = []
         api._all_workloads = lambda: calls.append(1) or [
             {'id': 'w1', 'name': 'a', 'projectName': 'p', 'phase': 'Running'}]
@@ -268,7 +269,7 @@ class CachedClients(unittest.TestCase):
         self.assertEqual(len(calls), 1, 'second call should come from the cache')
 
     def test_availability_is_cached_per_window(self):
-        kube = app.Kube('kubectl', 'test')
+        kube = Kube('kubectl', 'test')
         counts = {'range': 0}
 
         def fake_range(expr, start, end, step):
@@ -287,12 +288,12 @@ class CachedClients(unittest.TestCase):
 
     def test_availability_rejects_unknown_level(self):
         with self.assertRaises(ValueError):
-            app.Kube('kubectl', 'test').availability(35, 'bogus')
+            Kube('kubectl', 'test').availability(35, 'bogus')
 
 
 class MetricsFallback(unittest.TestCase):
     def test_failed_section_keeps_last_good_value(self):
-        api = app.Runai('id', 'secret', 'http://x')
+        api = Runai('id', 'secret', 'http://x')
         state = {'fail': False}
 
         def get(path):

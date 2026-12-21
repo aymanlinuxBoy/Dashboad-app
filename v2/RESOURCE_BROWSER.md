@@ -6,8 +6,12 @@ enter a namespace manually and choose **Apply**. Cluster-scoped
 types ignore this filter. Switch to **Workload health** to check only configured namespaces in the same cluster.
 Select a workload name to inspect it in **Browse**, or use the arrow to expand its pods.
 
-The browser reads collections through `/api/resources`, follows Kubernetes
-pagination and refreshes visible results every 30 seconds.
+The browser requests up to 500 objects per page through `/api/resources` and shows the
+first results while it loads the remaining pages. **Show more resources** displays another
+100 rows at a time. Search and sorting cover all loaded objects, including rows outside
+the visible batch. If a page fails, use **Refresh resources** to restart the list.
+Active lists refresh every 30 seconds. Returning to the same list within 10 seconds
+reuses its cached results.
 The server caches discovery for five minutes per cluster. Access follows the dashboard kubeconfig's list permissions.
 The detail pane shows selected monitoring fields and conditions where available. A dash means
 there is no recognized status. Collection responses omit raw manifests and annotations. Select a pod to inspect its details or open **Pod logs**.
@@ -32,7 +36,11 @@ network traffic for the pod name and namespace, starting no earlier than pod cre
 CPU and network rates use two-minute windows. Current per-container usage comes
 from the Kubernetes Metrics API. Missing series and provider errors are shown separately.
 
-## Reviewing pod events
+## Reviewing Deployment and pod events
+
+Choose **Browse → Deployments**, select a Deployment and open **Events**. The
+`/api/deployment-events` endpoint checks the selected Deployment's UID before listing its
+events. Use **Overview** to open a child pod and inspect that pod's events separately.
 
 Select a pod in **Browse → Pods** and choose **Events** in the detail pane. You can also use **Events**
 beside **Logs** in the **Cluster → Pods** table or switch from **Logs** to **Events** on an open pod.
@@ -53,3 +61,43 @@ The v2 backend omits annotations and managed fields. Secret and ConfigMap payloa
 key names with masked values. Literal environment values, commands, arguments and HTTP headers
 are also masked. Arbitrary fields in custom resources can still contain sensitive content.
 Review the text before sharing it. This redacted snapshot is unsuitable for redeployment.
+
+## Developing Kubernetes resources
+
+Start in [KubernetesResources.tsx](frontend/src/kubernetes/KubernetesResources.tsx).
+It owns the cluster picker and navigation between Browse and Workload health. Both
+views use the same cluster, and switching clusters resets the selection and filters.
+
+| Change | Where to work |
+| --- | --- |
+| Add a resource group or adjust filtering, sorting and selection | [resourceModel.ts](frontend/src/kubernetes/resourceModel.ts) and [its tests](frontend/tests/resourceModel.test.mjs) |
+| Change discovery, pagination or the shared list cache | [resourceQueries.ts](frontend/src/kubernetes/resourceQueries.ts) |
+| Change list layout, focus or namespace controls | [ResourceBrowser.tsx](frontend/src/kubernetes/ResourceBrowser.tsx) and [ResourceRows.tsx](frontend/src/kubernetes/ResourceRows.tsx) |
+| Add an inspector for a resource kind | [ResourceDetails.tsx](frontend/src/kubernetes/ResourceDetails.tsx), using [DeploymentDetails.tsx](frontend/src/kubernetes/DeploymentDetails.tsx) as an example |
+| Edit health filters, expanded rows or links back to Browse | [WorkloadHealthPanel.tsx](frontend/src/kubernetes/WorkloadHealthPanel.tsx) |
+| Change a request parameter or error response | [routes/kubernetes.py](backend/api/routes/kubernetes.py) |
+| Change fields returned by Kubernetes | [resources.py](backend/api/resources.py) and [pod_inspection.py](backend/api/pod_inspection.py) |
+| Change the Kubernetes client or workload checks shared by both servers | [kubernetes.py](../dashboard_core/kubernetes.py) and [workload_health.py](../dashboard_core/workload_health.py) |
+
+For example, to add a field to Deployment events, trace the request from
+[ResourceEvents.tsx](frontend/src/kubernetes/ResourceEvents.tsx) through
+`deployment_history` in the router to `deployment_events` in the provider.
+The provider checks the Deployment identity and calls `resource_events`, which pods
+also use. Update the response type and tests for both callers when changing a shared field.
+Keep the cluster, namespace and UID in the query key so cached events stay with the right object.
+
+### Local checks
+
+Run these commands from the repository root with the backend virtual environment
+activated and the frontend dependencies installed. The tests use fixtures and local
+test servers. They do not require cluster credentials.
+
+```sh
+(cd v2/backend && python -m unittest discover -s tests)
+(cd v2/frontend && npm run lint && node --test tests/*.test.mjs && npm run build)
+```
+
+When checking the app manually, restart FastAPI after route changes. If FastAPI serves
+the React build from `FRONTEND_DIST`, rebuild the frontend after editing it. Check that
+a workload opens the correct namespace in Browse, then return to Workload health and
+confirm that the filters and expanded rows are still there.

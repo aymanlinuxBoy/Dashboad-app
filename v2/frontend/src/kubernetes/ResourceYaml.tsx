@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronUp, Copy, FileCode2, RefreshCw, Search, ShieldCheck, X } from 'lucide-react'
-import { ApiError, getJson, type Cluster } from './api'
+import { ApiError, getJson, type Cluster } from '../api'
 
 export type ManifestTarget = {
   cluster: Cluster

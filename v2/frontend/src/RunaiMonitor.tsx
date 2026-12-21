@@ -2,31 +2,11 @@ import { type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Cpu, Layers3, Server, Zap } from 'lucide-react'
 import { getJson } from './api'
-import { Utilization, WorkloadChart, type Series, ProjectValue, type ProjectQuota } from './OverviewCharts'
+import { useMetrics, useWorkloads, type Workload } from './runaiQueries'
+import RunaiWarnings from './RunaiWarnings'
+import { Utilization, WorkloadChart, ProjectValue } from './OverviewCharts'
 
 // ── Types ────────────────────────────────────────────────────────────────────
-
-type Value = number | null
-
-type Metrics = {
-  updatedAt: string
-  errors: Record<string, string>
-  sections: {
-    cluster?: { name: string; version: string }
-    clusterUtilization?: { GPU_UTILIZATION?: Series }
-    workloads?: { IDLE_ALLOCATED_GPUS?: Value }
-    gpuNodes?: {
-      byType: { gpuType: string; nodes: number; readyNodes: number; gpus: number; gpuMemoryGiB: Value }[]
-      nodes: { name: string; status: string; nodePool: string | null; gpuType: string; gpuCount: number; gpuMemoryGiB: Value }[]
-    }
-    projectQuota?: Record<string, ProjectQuota>
-  }
-}
-
-type Workload = {
-  id: string; name: string; projectName: string; phase: string
-  gpuRequested: Value; runningSeconds: Value; pendingSeconds: Value
-}
 
 type Device = {
   node: string | null; gpu: string | null; model: string | null
@@ -80,14 +60,6 @@ function Table({ title, headers, rows }: {
 
 // ── Hooks ────────────────────────────────────────────────────────────────────
 
-function useMetrics() {
-  return useQuery({ queryKey: ['metrics'], queryFn: () => getJson<Metrics>('/api/metrics'), staleTime: 25_000 })
-}
-
-function useWorkloads() {
-  return useQuery({ queryKey: ['workloads'], queryFn: () => getJson<{ workloads: Workload[] }>('/api/workloads'), staleTime: 25_000 })
-}
-
 function useGpu() {
   return useQuery({ queryKey: ['gpu'], queryFn: () => getJson<GpuReport>('/api/gpu'), staleTime: 25_000 })
 }
@@ -111,8 +83,6 @@ export default function RunaiMonitor() {
   const pendingWorkloads = records.filter(w => w.phase === 'Pending').length
   const projectCount = Object.keys(projectQuota).length
 
-  const warnings = Object.entries(metrics.data?.errors ?? {})
-
   return <div className="overview runai-monitor">
 
     {/* Title */}
@@ -127,13 +97,9 @@ export default function RunaiMonitor() {
     </div>
 
     {/* Errors / loading */}
-    {metrics.isPending && <p>Loading Run:ai data…</p>}
-    {metrics.isError && <p className="error" role="alert">{metrics.error.message}</p>}
-    {warnings.length > 0 && <details className="metrics-warnings panel" style={{ marginBottom: 16 }}>
-      <summary>Some metrics unavailable ({warnings.length})</summary>
-      <ul>{warnings.map(([k, v]) => <li key={k}><strong>{k}</strong>: {v}</li>)}</ul>
-    </details>}
+    <RunaiWarnings query={metrics}/>
 
+    {metrics.isEnabled && <>
     {/* Summary cards */}
     <div className="summary-grid" style={{ marginBottom: 16 }}>
       <SummaryCard icon={Cpu}    color="blue"   label="Total GPUs"       value={totalGpus} />
@@ -196,6 +162,7 @@ export default function RunaiMonitor() {
       </>}
     </section>
 
+    </>}
     {/* Per-device GPU metrics */}
     <section className="panel">
       <div className="panel-heading">

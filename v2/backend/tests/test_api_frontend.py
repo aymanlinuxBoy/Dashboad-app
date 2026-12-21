@@ -47,6 +47,15 @@ class Frontend(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), {'sources': []})
 
+    def test_kubernetes_routes_are_registered_before_static_files(self):
+        for path in ('pod', 'pod-inspect', 'resources', 'resource-yaml', 'deployment-events',
+                     'kubernetes', 'namespaces', 'workloads-health'):
+            with self.subTest(path=path):
+                response = self.get(f'/api/{path}?cluster=unknown&namespace=lab&name=web')
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), {'error': 'Unknown cluster.'})
+                self.assertEqual(response.headers['cache-control'], 'no-store')
+
     def test_static_files_get_the_host_check_and_security_headers(self):
         self.assertEqual(self.get('/assets/app.js', host='evil.example').status_code, 403)
         self.assertEqual(self.get('/', host='evil.example').status_code, 403)

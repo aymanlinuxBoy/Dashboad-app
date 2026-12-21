@@ -173,6 +173,15 @@ class JobList(unittest.TestCase):
         self.assertIn('downstream-logs', names)
         self.assertIn('upstream-logs', names)
 
+    def test_no_runai_skips_only_runai_jobs(self):
+        state = make_state()
+        expected = {job.name for job in build_jobs(state)} - {'runai-metrics', 'runai-workloads'}
+        state.api = None
+        self.assertEqual({job.name for job in build_jobs(state)}, expected)
+        response = TestClient(create_app(state)).get('/api/kubernetes', headers={'host': HOST})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(state.kube.calls, [('snapshot', ())])
+
 
 class PrewarmedLogs(unittest.TestCase):
     def test_prewarmed_entry_serves_the_default_logs_request(self):

@@ -5,18 +5,20 @@ import time
 from urllib.parse import urlencode
 
 from api.cache import TTLCache
-from api.legacy import app_v2
+from dashboard_core.kube_types import KubeError
+from dashboard_core.log_insights import LogInsights as BaseLogInsights
+from dashboard_core.loki import LOKI_SERVICE_PATH, Loki as BaseLoki
 
 SMALL_SAMPLE = 100
 
 
-class LogUnavailable(app_v2.KubeError):
+class LogUnavailable(KubeError):
     """A read can be retried without changing the requested time range."""
 
 
-class Loki(app_v2.Loki):
+class Loki(BaseLoki):
     def _read(self, logql, start, end, limit, seconds):
-        path = app_v2.LOKI_SERVICE_PATH + '/loki/api/v1/query_range?' + urlencode({
+        path = LOKI_SERVICE_PATH + '/loki/api/v1/query_range?' + urlencode({
             'query': logql, 'start': start, 'end': end, 'limit': limit, 'direction': 'backward',
         })
         cmd = [self.kubectl, '--context', self.context, f'--request-timeout={seconds}s',
@@ -26,19 +28,19 @@ class Loki(app_v2.Loki):
         except subprocess.TimeoutExpired:
             raise LogUnavailable('The Loki gateway timed out.') from None
         except OSError:
-            raise app_v2.KubeError('The dashboard could not start kubectl for log queries.') from None
+            raise KubeError('The dashboard could not start kubectl for log queries.') from None
 
         if result.returncode:
             # Never pass kubectl output, query parameters or log payloads to the client.
             error = result.stderr.lower()
             if b'forbidden' in error or b'unauthorized' in error:
-                raise app_v2.KubeError('The dashboard does not have access to the Loki gateway.')
+                raise KubeError('The dashboard does not have access to the Loki gateway.')
             if b'(notfound)' in error or b'does not exist' in error:
-                raise app_v2.KubeError('The configured logging cluster or Loki gateway was not found.')
+                raise KubeError('The configured logging cluster or Loki gateway was not found.')
             if b'(badrequest)' in error:
-                raise app_v2.KubeError('Loki rejected the log query.')
+                raise KubeError('Loki rejected the log query.')
             if b'too many requests' in error or b'toomanyrequests' in error:
-                raise app_v2.KubeError('Loki is rate limiting queries. Try again shortly.')
+                raise KubeError('Loki is rate limiting queries. Try again shortly.')
             if any(reason in error for reason in (b'timeout', b'timed out', b'deadline exceeded')):
                 raise LogUnavailable('The Loki gateway timed out.')
             raise LogUnavailable('The Loki gateway did not complete the request.')
@@ -79,7 +81,7 @@ class Loki(app_v2.Loki):
             return body, time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(end / 10**9))
 
 
-class LogInsights(app_v2.LogInsights):
+class LogInsights(BaseLogInsights):
     """Keep smaller reports separate, so the next full query tries Loki again."""
 
     def __init__(self, loki, agent):

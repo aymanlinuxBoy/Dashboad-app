@@ -1,7 +1,7 @@
 import { ArrowLeft, Search, ScanSearch } from 'lucide-react'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import PodTabs from './PodTabs'
+import PodTabs from './kubernetes/PodTabs'
 import type { PodView } from './snapshot'
 import { getJson, type Cluster, type NamespaceResponse } from './api'
 

@@ -1,10 +1,9 @@
-import ResourceBrowser, { type ResourceTarget } from './ResourceBrowser'
-import { Activity, Boxes, ChevronRight, Layers, Search } from 'lucide-react'
+import { ChevronRight, Search } from 'lucide-react'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { getJson, type Cluster, type Severity, type WhWorkload, type WorkloadHealth } from './api'
+import { getJson, type Cluster, type Severity, type WhWorkload, type WorkloadHealth } from '../api'
 
-import type { OpenPod } from './snapshot'
+import type { OpenPod } from '../snapshot'
 
 type StatusKey = 'down' | 'critical' | 'warn'
 
@@ -38,10 +37,9 @@ function SeverityBadge({ severity }: { severity: Severity }) {
   return <span className={`status ${badge.cls}`}>{badge.label}</span>
 }
 
-export default function KubernetesResources({ onPod }: { onPod: OpenPod }) {
-  const [cluster, setCluster] = useState<Cluster>('downstream')
-  const [view, setView] = useState<'browse' | 'health'>('browse')
-  const [target, setTarget] = useState<ResourceTarget | null>(null)
+export default function WorkloadHealthPanel({ cluster, active, onInspect, onPod }: {
+  cluster: Cluster; active: boolean; onInspect: (workload: WhWorkload) => void; onPod: OpenPod
+}) {
   const [namespace, setNamespace] = useState('')
   const [search, setSearch] = useState('')
   const [status, setStatus] = useState<StatusKey | ''>('')
@@ -49,43 +47,13 @@ export default function KubernetesResources({ onPod }: { onPod: OpenPod }) {
 
   const health = useQuery({
     queryKey: ['workloads-health', cluster],
-    enabled: view === 'health',
+    enabled: active,
     queryFn: () => getJson<WorkloadHealth>('/api/workloads-health', { cluster }),
   })
 
-  function inspect(w: WhWorkload) {
-    setTarget({ id: w.kind.toLowerCase() + 's.apps', namespace: w.namespace, name: w.name })
-    setView('browse')
-  }
-
-  const header = (
-    <header className="resource-header">
-      <h2>Kubernetes resources</h2>
-      <div className="resource-views" role="group" aria-label="Kubernetes view">
-        <button aria-pressed={view === 'browse'} onClick={() => setView('browse')}><Boxes size={15} />Browse</button>
-        <button aria-pressed={view === 'health'} onClick={() => { setView('health'); setTarget(null) }}>
-          <Activity size={15} />Workload health
-        </button>
-      </div>
-      <label className="rb-control cluster-picker">
-        <Layers size={16} />
-        <select value={cluster} aria-label="Cluster" onChange={e => {
-          clearFilters()
-          setExpanded(new Set())
-          setTarget(null)
-          setCluster(e.target.value as Cluster)
-        }}>
-          <option value="downstream">Downstream · GPU</option>
-          <option value="upstream">Upstream · Control plane</option>
-        </select>
-      </label>
-    </header>
-  )
-  if (view === 'browse') return <section className="kube-panel">{header}
-    <ResourceBrowser key={cluster} cluster={cluster} onPod={onPod} target={target} />
-  </section>
-  if (health.isPending) return <section className="kube-panel">{header}<p role="status">Loading workload data…</p></section>
-  if (health.isError) return <section className="kube-panel">{header}<p className="error">{health.error.message}</p></section>
+  if (!active) return null
+  if (health.isPending) return <p role="status">Loading workload data…</p>
+  if (health.isError) return <p className="error">{health.error.message}</p>
 
   const data = health.data
   // A namespace that is no longer configured is ignored, as on the current page.
@@ -119,9 +87,7 @@ export default function KubernetesResources({ onPod }: { onPod: OpenPod }) {
   ]
 
   return (
-    <section className="kube-panel">
-      {header}
-
+    <>
       <div className="panel-heading health-scope">
         <span>{data.workloads.length} workloads · {data.namespaces.length} configured namespaces</span>
         <span>Updated {new Date(data.updatedAt).toLocaleTimeString()}</span>
@@ -210,7 +176,7 @@ export default function KubernetesResources({ onPod }: { onPod: OpenPod }) {
                   <WorkloadRows
                     key={key}
                     workload={w}
-                    onInspect={() => inspect(w)}
+                    onInspect={() => onInspect(w)}
                     onPod={(ns, pod) => onPod(ns, pod, cluster)}
                     open={open}
                     onToggle={() => toggleRow(key)}
@@ -236,7 +202,7 @@ export default function KubernetesResources({ onPod }: { onPod: OpenPod }) {
           </ul>
         </div>
       )}
-    </section>
+    </>
   )
 }
 

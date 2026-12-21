@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from api import resources as app
 from api.app import create_app
-from api.legacy import app_v2
+from dashboard_core.kubernetes import Kube
 from tests.test_api_datasources import HOST, make_state
 
 DISCOVERY = """pods po v1 true Pod
@@ -25,7 +25,7 @@ clusterroles rbac.authorization.k8s.io/v1 false ClusterRole
 
 class BrowserTests(unittest.TestCase):
     def setUp(self):
-        self.kube = app_v2.Kube('kubectl', 'upstream')
+        self.kube = Kube('kubectl', 'upstream')
         patcher = patch.object(app.subprocess, 'run')
         self.run = patcher.start()
         self.addCleanup(patcher.stop)
@@ -55,7 +55,7 @@ class BrowserTests(unittest.TestCase):
 
     def test_partial_discovery(self):
         self.run.return_value = CompletedProcess([], 1, DISCOVERY, 'unavailable group')
-        self.assertTrue(app.resources(app_v2.Kube('kubectl', 'other'))['partial'])
+        self.assertTrue(app.resources(Kube('kubectl', 'other'))['partial'])
 
     def test_sensitive_fields_omitted(self):
         obj = {'metadata': {'name': 'one', 'annotations': {'raw': 'private'}},

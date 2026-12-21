@@ -84,7 +84,7 @@ export function Utilization({ series: history = [], loading }: { series?: Series
   </section>
 }
 
-export function WorkloadChart({ phases, loading }: { phases?: string[]; loading: boolean }) {
+export function WorkloadChart({ phases, loading, pods = false }: { phases?: string[]; loading: boolean; pods?: boolean }) {
   const groups = [['Running','var(--green)'],['Pending','var(--amber)'],['Failed','var(--red)'],['Completed','var(--blue)'],['Other','var(--neutral)']]
   const totals = groups.map(() => 0)
   for (const phase of phases ?? []) {
@@ -94,8 +94,9 @@ export function WorkloadChart({ phases, loading }: { phases?: string[]; loading:
   const total = phases?.length
   let offset = 0
   return <section className="surface distribution">
-    <div className="panel-heading"><h3>Workload status</h3><span className="muted">Run:ai</span></div>
-    {total == null ? <p className="empty">{loading ? 'Loading workloads…' : 'Workloads unavailable.'}</p> :
+    <div className="panel-heading"><h3>{pods ? 'Pod status' : 'Workload status'}</h3><span className="muted">{pods ? 'Kubernetes' : 'Run:ai'}</span></div>
+    {total == null ? <p className="empty">{pods ? (loading ? 'Loading pods…' : 'Pods unavailable.')
+      : (loading ? 'Loading workloads…' : 'Workloads unavailable.')}</p> :
       <div className="distribution-body">
         <div className="donut"><svg viewBox="0 0 116 116" aria-hidden="true">
           <circle cx="58" cy="58" r="49" stroke="var(--chip)"/>
@@ -113,7 +114,7 @@ export function WorkloadChart({ phases, loading }: { phases?: string[]; loading:
   </section>
 }
 
-function Usage({ value, color }: { value: number | null; color: string }) {
+export function Usage({ value, color }: { value: number | null; color: string }) {
   return value == null ? '—' : <span className="usage"><span><i style={{width:Math.min(100,Math.max(value,0))+'%',background:color}}/></span>{Math.round(value)}%</span>
 }
 export function NodeUsage({ nodes, loading, podsAvailable = true }: { nodes?: NodeInfo[]; loading: boolean; podsAvailable?: boolean }) {

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from api import pod_inspection as pi
 from api.app import create_app
-from api.legacy import app_v2
+from dashboard_core.kube_types import KubeError
 from api.resources import resource_summary
 from tests.test_api_datasources import HOST, make_state
 
@@ -59,7 +59,7 @@ class PodInspector(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pi.inspect(self.kube, ns, name, '', section)
         self.kube._run.assert_not_called()
-        with self.assertRaises(app_v2.KubeError):
+        with self.assertRaises(KubeError):
             pi.inspect(self.kube, 'lab', 'web', 'stale', 'metrics')
         self.kube._prom_range.assert_not_called()
 
@@ -75,7 +75,7 @@ class PodInspector(unittest.TestCase):
             {'name': 'web', 'usage': {'cpu': '52000u', 'memory': '65536Ki'}}]}]
         def prom(expr, start, end, step):
             if 'receive' in expr:
-                raise app_v2.KubeError('missing')
+                raise KubeError('missing')
             return [{'values': [[start-30,'9'], [start,'NaN'], [end,'0']]}]
         self.kube._prom_range.side_effect = prom
         result = pi.inspect(self.kube, 'lab', 'web', '', 'metrics')

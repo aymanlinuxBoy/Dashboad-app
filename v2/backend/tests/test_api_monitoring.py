@@ -9,15 +9,16 @@ from fastapi.testclient import TestClient
 
 from api.app import create_app
 from api.datasources import PromQL, DataSourceError
-from api.legacy import app_v2
+from dashboard_core.kube_types import qty
+from dashboard_core.runai import Runai as BaseRunai
 from api.runai_metrics import Runai
 from tests.test_api_datasources import HOST, make_state
 
 
 class Monitoring(unittest.TestCase):
     def test_microcores(self):
-        self.assertAlmostEqual(app_v2.qty('1198125u'), 1.198125)
-        self.assertAlmostEqual(app_v2.qty('2m'), .002)
+        self.assertAlmostEqual(qty('1198125u'), 1.198125)
+        self.assertAlmostEqual(qty('2m'), .002)
 
     def test_cluster_promql_uses_configured_client_and_preserves_zero(self):
         kube = Mock()
@@ -69,7 +70,7 @@ class Monitoring(unittest.TestCase):
 
         api._get = Mock(side_effect=get)
         base = {'sections': {'projectQuota': {}}, 'window': {}, 'errors': {}}
-        with patch.object(app_v2.Runai, '_metrics_now', return_value=base):
+        with patch.object(BaseRunai, '_metrics_now', return_value=base):
             result = api._metrics_now({'1', '2', '3'})
         rows = result['sections']['projectQuota']
         self.assertEqual(api._get.call_count, 3)

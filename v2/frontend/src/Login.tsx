@@ -5,7 +5,7 @@ import { Brand } from './Workspace'
 import { postJson } from './api'
 
 // Shown until the backend accepts a user name and password (POST /api/login sets the session cookie).
-export default function Login({ onSignedIn }: { onSignedIn: (user: string) => void }) {
+export default function Login({ onSignedIn }: { onSignedIn: (user: string, runaiEnabled: boolean) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -18,9 +18,9 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: string) => vo
     setBusy(true)
     setError(null)
     try {
-      const result = await postJson<{ ok: boolean; user: string }>('/api/login', { username, password })
+      const result = await postJson<{ ok: boolean; user: string; runaiEnabled?: boolean }>('/api/login', { username, password })
       setPassword('')
-      onSignedIn(result.user)
+      onSignedIn(result.user, result.runaiEnabled !== false)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.')
     } finally {

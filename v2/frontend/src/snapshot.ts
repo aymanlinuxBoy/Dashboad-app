@@ -6,11 +6,12 @@ export type OpenPod = (namespace: string, pod: string, cluster?: Cluster, view?:
 export type NodeInfo = {
   name: string; roles: string[]; ready: boolean; readyCondition?: string
   cpuPct: number | null; memPct: number | null; pods: number; maxPods: number
+  gpus: number; gpuProduct: string | null
 }
 type PodInfo = { name: string; namespace: string; phase: string | null; node: string | null; restarts: number }
-type Snapshot = {
+export type Snapshot = {
   nodes: NodeInfo[]; context: string; updatedAt: string; errors: Record<string, string>
-  pods: { workloadId: string; namespace: string; name: string }[]
+  pods: { workloadId: string | null; namespace: string; name: string; node: string | null; gpuRequest: number }[]
   allPods: PodInfo[]
 }
 

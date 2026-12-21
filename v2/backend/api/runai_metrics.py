@@ -3,10 +3,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, quote
 
 from api.cache import TTLCache
-from api.legacy import app_v2
+from dashboard_core.kube_types import KubeError, qty
+from dashboard_core.runai import Runai as BaseRunai
 
 
-class Runai(app_v2.Runai):
+class Runai(BaseRunai):
     def __init__(self, *args, kube=None, **kwargs):
         self.kube = kube
         super().__init__(*args, **kwargs)
@@ -61,7 +62,7 @@ class Runai(app_v2.Runai):
                     current = current_projects(self.kube)
                     for pid, (row, absent) in missing.items():
                         row['current'] = {key: current[pid][key] for key in absent if key in current.get(pid, {})}
-                except (app_v2.KubeError, ValueError, KeyError, TypeError, AttributeError):
+                except (KubeError, ValueError, KeyError, TypeError, AttributeError):
                     report['errors']['currentProjects'] = 'Kubernetes project values unavailable.'
         failed = sum('error' in row for row in rows.values())
         if failed:
@@ -86,6 +87,6 @@ def current_projects(kube):
         if quotas and all(isinstance(v, (float, int)) and v >= 0 for v in quotas):
             values['GPU_QUOTA'] = sum(quotas)
         if 'nvidia.com/gpu' in allocated:
-            values['GPU_ALLOCATION'] = app_v2.qty(allocated['nvidia.com/gpu'])
+            values['GPU_ALLOCATION'] = qty(allocated['nvidia.com/gpu'])
         result[str(pid)] = values
     return result

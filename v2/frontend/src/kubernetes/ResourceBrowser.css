@@ -200,3 +200,5 @@ div.rb-row { padding:7px 16px; color:var(--muted); background:var(--rb-soft); bo
   .rb-yaml .rb-source { font-size:12px; padding:10px 5px }
   .rb-line::before { width:3ch; margin-right:6px; padding-right:6px }
 }
+
+.rb-list .rb-more { display:flex; align-items:center; justify-content:center; gap:8px; width:calc(100% - 24px); margin:12px; color:var(--accent) }

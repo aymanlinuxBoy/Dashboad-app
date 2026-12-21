@@ -139,6 +139,7 @@ meter { accent-color:var(--accent); max-width:100% }
 .updated { margin-left:auto }
 .summary-grid,.overview-grid { display:grid; gap:16px; margin-bottom:16px }
 .summary-grid { grid-template-columns:repeat(4,minmax(0,1fr)) }
+.summary-grid:has(> :nth-child(2):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)) }
 .summary-card { justify-content:start; padding:17px 19px; gap:9px; flex-wrap:wrap; font-size:13px; font-weight:560; text-align:left }
 .summary-card>svg { margin-left:auto; color:var(--muted) }
 .summary-card:hover:not(:disabled) { border-color:var(--blue); background:var(--panel) }
@@ -179,6 +180,8 @@ meter { accent-color:var(--accent); max-width:100% }
 .node-usage .table-wrap { margin:0 -21px -19px; border:0; border-radius:0 0 12px 12px; max-height:260px }
 .node-usage :is(th,td) { padding:11px 20px; font-size:12px }
 .node-name svg { color:var(--muted) }
+.node-pools { margin-top:18px }
+.node-pools summary { color:var(--accent); font-weight:550 }
 .usage { display:flex; align-items:center; gap:10px; font-size:12px }
 .usage>span { flex:1; min-width:44px; max-width:100px; height:6px; border-radius:4px; background:var(--chip); overflow:hidden }
 .usage i { display:block; height:100%; border-radius:4px }

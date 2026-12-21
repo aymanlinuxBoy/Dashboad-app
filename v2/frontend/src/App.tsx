@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { getJson, postJson, SIGNED_OUT_EVENT, type Cluster } from './api'
 import Login from './Login'
+import { RunaiEnabled } from './runaiQueries'
 import { closeTerminalSession } from './terminalSession'
 import Logs from './Logs'
 import CustomTabEditor from './CustomTabEditor'
@@ -102,13 +104,20 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
   )
 }
 
-type SessionInfo = { enabled: boolean; authenticated: boolean; user: string | null }
+type SessionInfo = { enabled: boolean; authenticated: boolean; user: string | null; runaiEnabled?: boolean }
 
 // Checks the session first. Until the backend says the user is signed in, no dashboard panel
 // mounts, so no data requests are made.
 export default function App() {
+  const client = useQueryClient()
   const [state, setState] = useState<'checking' | 'out' | 'in'>('checking')
   const [user, setUser] = useState<string | null>(null)
+  const [runaiEnabled, setRunaiEnabled] = useState(true)
+
+  // Clear session-bound data after the dashboard has unmounted, including on expiry.
+  useEffect(() => {
+    if (state === 'out') client.clear()
+  }, [client, state])
 
   useEffect(() => {
     let alive = true
@@ -116,6 +125,7 @@ export default function App() {
       .then(info => {
         if (!alive) return
         setUser(info.user)
+        setRunaiEnabled(info.runaiEnabled !== false)
         setState(info.authenticated ? 'in' : 'out')
       })
       .catch(() => { if (alive) setState('out') })
@@ -134,6 +144,10 @@ export default function App() {
   }
 
   if (state === 'checking') return <main className="checking"><p>Loading…</p></main>
-  if (state === 'out') return <Login onSignedIn={name => { setUser(name); setState('in') }} />
-  return <Dashboard user={user} onSignOut={() => void signOut()} />
+  if (state === 'out') return <Login onSignedIn={(name, enabled) => {
+    setUser(name)
+    setRunaiEnabled(enabled)
+    setState('in')
+  }} />
+  return <RunaiEnabled value={runaiEnabled}><Dashboard user={user} onSignOut={() => void signOut()} /></RunaiEnabled>
 }

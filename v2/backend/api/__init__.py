@@ -1,4 +1,8 @@
-"""FastAPI layer for the dashboard. Phase 1 of docs/REACT_FASTAPI_PLAN.md.
+"""FastAPI application for the React dashboard."""
+import sys
+from pathlib import Path
 
-Routes and JSON match the stdlib Handler in app-v2.py. The data classes are still defined there.
-"""
+# Keep "python -m api" working from v2/backend with the same package layout as the images.
+REPO_ROOT = Path(__file__).resolve().parents[3]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.append(str(REPO_ROOT))

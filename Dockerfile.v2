@@ -26,9 +26,8 @@ RUN useradd --create-home --home-dir /home/appuser --uid 10001 appuser
 WORKDIR /app
 COPY v2/backend/requirements.txt ./v2/backend/requirements.txt
 RUN pip install --no-cache-dir -r v2/backend/requirements.txt
-# The FastAPI package loads the data classes from app-v2.py, four levels above api/legacy.py, so the
-# folder layout below must match the repository.
-COPY app-v2.py entrypoint.sh ./
+COPY entrypoint.sh ./
+COPY dashboard_core/ ./dashboard_core/
 COPY config/ ./config/
 COPY v2/backend/api/ ./v2/backend/api/
 COPY --from=frontend /build/dist ./v2/frontend/dist

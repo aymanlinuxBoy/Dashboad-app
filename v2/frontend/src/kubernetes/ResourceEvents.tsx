@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { RefreshCw } from 'lucide-react'
-import { getJson, type Cluster } from './api'
+import { getJson, type Cluster } from '../api'
 
 type Events = {
   updatedAt: string
