@@ -4,6 +4,7 @@ The browser sends the node name and the choices. This module maps them to a fixe
 to that node's exporter instance, and hands the result to the same RuleWriter the Alert rules tab uses.
 The user never types PromQL here, so every rule made from this form has the same shape.
 """
+import json
 import re
 
 from api.alert_rules import RuleError, validate
@@ -16,6 +17,19 @@ METRICS = {
 }
 OPERATORS = {'>': 'Above', '<': 'Below'}
 NODE_RE = re.compile(r'^[a-z0-9]([a-z0-9.-]{0,60}[a-z0-9])?$')
+
+
+def node_instances(kube):
+    """Map node names to the exporter instances used in PromQL."""
+    data = json.loads(kube._raw_text(
+        '/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?'
+        + 'query=node_uname_info'))
+    out = {}
+    for r in data.get('data', {}).get('result', []):
+        name = r['metric'].get('nodename')
+        if name and r['metric'].get('instance'):
+            out[name] = r['metric']['instance']
+    return out
 
 
 def _cpu(instance, op, threshold):

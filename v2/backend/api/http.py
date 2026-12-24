@@ -2,6 +2,14 @@
 from fastapi.responses import JSONResponse
 
 
+SECURITY_HEADERS = {
+    'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; "
+                               "style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; connect-src 'self'",
+}
+
+
 def json_response(status, data):
     return JSONResponse(status_code=status, content=data)
 

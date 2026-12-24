@@ -5,8 +5,8 @@ Read-only Run:ai + Kubernetes monitoring dashboard. See `AGENTS.md` for architec
 ## Where to make changes
 
 - The React dashboard lives in [v2/frontend](v2/frontend) and its FastAPI server in
-  [v2/backend/api](v2/backend/api). The [Kubernetes resource guide](v2/RESOURCE_BROWSER.md)
-  maps the browser, inspectors and API routes to their tests.
+  [v2/backend/api](v2/backend/api). See the [backend route map](v2/backend/README.md)
+  and [Kubernetes resource guide](v2/RESOURCE_BROWSER.md) for implementation and test locations.
 - The original dashboard uses [app-v2.py](app-v2.py) to serve [index.html](index.html).
 - Both servers import [dashboard_core](dashboard_core) for Run:ai, Kubernetes, Prometheus
   and Loki data. Keep shared provider code independent of either HTTP server and use only

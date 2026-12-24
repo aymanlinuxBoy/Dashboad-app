@@ -2,8 +2,8 @@
 namespace, labelled release=kube-prometheus-stack (so Prometheus loads it) and
 app.kubernetes.io/managed-by=runai-dashboard (so this module is the only one that changes it).
 
-This is the only write path in the backend, and it is kept apart from the read-only Kube class on
-purpose. It is open to anyone who can reach the dashboard (no login yet), so it is limited to:
+The dashboard keeps rule changes separate from its read-only Kubernetes client.
+RuleWriter limits changes to:
 - creating or deleting objects that carry the managed-by label; nothing else in monitoring is touched,
 - a fixed set of fields, each checked (names, durations, severity, length, balanced brackets),
 - a cap on how many rules the dashboard manages.
@@ -191,3 +191,20 @@ def add_health(rows, prometheus_rules):
         out.append(dict(row, state=live.get('state', 'not loaded'), health=live.get('health', 'unknown'),
                         lastError=live.get('lastError', '')))
     return out
+
+
+def writer_for(kube):
+    return RuleWriter(kube.kubectl, kube.context)
+
+
+def list_with_health(kube):
+    """Keep managed rules visible if Prometheus cannot supply their status."""
+    rows = writer_for(kube).list()
+    errors = {}
+    try:
+        prom = json.loads(kube._raw_text(RULES_PATH)).get('data', {})
+        rows = add_health(rows, prom)
+    except Exception:
+        errors['health'] = 'Prometheus rule status is not reachable. Rules are listed without state.'
+        rows = add_health(rows, {})
+    return {'rules': rows, 'errors': errors}

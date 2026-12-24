@@ -31,7 +31,7 @@ class Monitoring(unittest.TestCase):
             prom.query_range('cluster-unknown', 'up', 60, 15)
 
     @patch.dict(os.environ, {}, clear=True)
-    @patch('api.app.urlopen', side_effect=URLError('DNS'))
+    @patch('api.alertmanager.urlopen', side_effect=URLError('DNS'))
     def test_default_alertmanager_proxy(self, _):
         state = make_state()
         state.kube._raw_text = Mock(return_value='[]')
@@ -41,7 +41,7 @@ class Monitoring(unittest.TestCase):
             '/api/v1/namespaces/monitoring/services/kube-prometheus-stack-alertmanager:9093/proxy/api/v2/alerts')
 
     @patch.dict(os.environ, {'ALERTMANAGER_URL': 'http://configured.invalid'})
-    @patch('api.app.urlopen', side_effect=URLError('DNS'))
+    @patch('api.alertmanager.urlopen', side_effect=URLError('DNS'))
     def test_explicit_alertmanager_never_switches_to_another_service(self, _):
         state = make_state()
         state.kube._raw_text = Mock()
