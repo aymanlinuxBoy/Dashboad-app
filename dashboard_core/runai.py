@@ -12,6 +12,8 @@ from .config import BASE, KUBECTL_WORKERS
 
 
 class Runai(StaleCache):
+    REQUEST_LIMIT = 3
+
     def __init__(self, client_id, secret, base_url=BASE):
         self.client_id, self.secret, self.base = client_id, secret, base_url
         self.token, self.until = None, 0
@@ -19,7 +21,7 @@ class Runai(StaleCache):
         self._init_cache()
         self._auth_lock = threading.Lock()
         self._good = {}  # last successful value per metrics section, shown when a refresh fails
-        self._sem = threading.BoundedSemaphore(3)  # at most 3 Run:ai requests at a time
+        self._sem = threading.BoundedSemaphore(self.REQUEST_LIMIT)
 
     def authenticate(self):
         body = urlencode({'grant_type': 'client_credentials', 'client_id': self.client_id,

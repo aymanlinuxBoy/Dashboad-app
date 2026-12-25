@@ -2,10 +2,11 @@ import { useState, type FormEvent } from 'react'
 import { ArrowRight, Eye, EyeOff } from 'lucide-react'
 import gpuCluster from './gpu-cluster.svg'
 import { Brand } from './Workspace'
+import type { ProviderFlags } from './capabilities'
 import { postJson } from './api'
 
 // Shown until the backend accepts a user name and password (POST /api/login sets the session cookie).
-export default function Login({ onSignedIn }: { onSignedIn: (user: string, runaiEnabled: boolean) => void }) {
+export default function Login({ onSignedIn }: { onSignedIn: (user: string, flags: ProviderFlags) => void }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -18,9 +19,9 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: string, runai
     setBusy(true)
     setError(null)
     try {
-      const result = await postJson<{ ok: boolean; user: string; runaiEnabled?: boolean }>('/api/login', { username, password })
+      const result = await postJson<{ ok: boolean; user: string } & ProviderFlags>('/api/login', { username, password })
       setPassword('')
-      onSignedIn(result.user, result.runaiEnabled !== false)
+      onSignedIn(result.user, result)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sign-in failed.')
     } finally {

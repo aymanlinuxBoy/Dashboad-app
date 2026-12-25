@@ -19,6 +19,7 @@ type Props = {
   select: (next: Selection) => void
   onPod: (namespace: string, name: string) => void
   runai: boolean
+  showGpu: boolean
   loading: Record<View, boolean>
 }
 const batch = 25
@@ -113,7 +114,7 @@ function InventoryList({ data, selection, select, onPod, runai, loading }: Props
 
 export default function OverviewInventory(props: Props & { ref: Ref<HTMLElement> }) {
   const { selection, select, runai, data } = props
-  const visible: View[] = runai ? ['jobs','nodes','projects','allPods'] : ['allPods','nodes']
+  const visible: View[] = runai ? ['jobs','nodes','projects','allPods'] : props.showGpu ? ['allPods','nodes'] : ['allPods']
   return <section ref={props.ref} tabIndex={-1} className="surface overview-inventory" aria-label="Cluster inventory">
     <div role="group" aria-label="Inventory lists" className="inventory-switch">
       {visible.map(view => {

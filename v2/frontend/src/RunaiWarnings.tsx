@@ -1,7 +1,7 @@
 import type { useMetrics } from './runaiQueries'
 
 export default function RunaiWarnings({ query }: { query: ReturnType<typeof useMetrics> }) {
-  if (!query.isEnabled) return <p className="muted">Run:ai is disabled for this dashboard.</p>
+  if (!query.isEnabled) return null
   if (query.isPending) return <p>Loading Run:ai metrics…</p>
   if (query.isError) return <p role="alert">{query.error.message}</p>
   const warnings = Object.entries(query.data.errors)

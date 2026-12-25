@@ -67,48 +67,59 @@ class Kube(StaleCache):
 
     def gpu_devices(self):
         """Per-GPU utilization and memory, read from each NVIDIA DCGM exporter pod (read-only)."""
-        if getattr(self, '_gpu_cache', None) and time.monotonic() - self._gpu_cache[0] < 25:
-            return self._gpu_cache[1]
+        return self._cached('gpuDevices', 25, self._gpu_devices_now, allow_stale=False)
+
+    def _gpu_devices_now(self):
         errors, devices = {}, {}
         try:
             pods = self._run(['get', 'pods', '-n', 'gpu-operator', '-l', 'app=nvidia-dcgm-exporter',
                               '-o', 'json']).get('items', [])
         except KubeError as e:
             pods, errors['exporters'] = [], str(e)
-        for pod in pods:
-            if pod.get('status', {}).get('phase') != 'Running':
-                continue
+
+        def read_exporter(pod):
             name, node = pod['metadata']['name'], pod.get('spec', {}).get('nodeName')
             try:
                 text = self._raw_text('/api/v1/namespaces/gpu-operator/pods/%s:9400/proxy/metrics' % name)
+                return node, text, None
             except KubeError as e:
-                errors[node or name] = str(e)
-                continue
-            for m in DCGM_LINE.finditer(text):
-                metric, labels = m.group(1), dict(DCGM_LABEL.findall(m.group(2)))
-                try:
-                    value = float(m.group(3))
-                except ValueError:
+                return node or name, None, str(e)
+
+        running = [pod for pod in pods if pod.get('status', {}).get('phase') == 'Running']
+        with ThreadPoolExecutor(max_workers=KUBECTL_WORKERS) as pool:
+            # Merge in pod order so duplicate device readings resolve consistently.
+            for node, text, error in pool.map(read_exporter, running):
+                if error is not None:
+                    errors[node] = error
                     continue
-                dev = devices.setdefault((node, labels.get('gpu')), {
-                    'node': node, 'gpu': labels.get('gpu'), 'model': labels.get('modelName'),
-                    'utilPct': None, 'fbUsedMiB': None, 'fbFreeMiB': None, 'pod': None, 'namespace': None})
-                if metric == 'DCGM_FI_DEV_GPU_UTIL':
-                    dev['utilPct'] = value
-                elif metric == 'DCGM_FI_DEV_FB_USED':
-                    dev['fbUsedMiB'] = value
-                elif metric == 'DCGM_FI_DEV_FB_FREE':
-                    dev['fbFreeMiB'] = value
-                if labels.get('pod'):
-                    dev['pod'] = labels['pod']
-                if labels.get('namespace'):
-                    dev['namespace'] = labels['namespace']
+                self._merge_gpu_metrics(devices, node, text)
         devs = sorted(devices.values(), key=lambda d: (d['node'] or '', str(d['gpu'])))
         utils = [d['utilPct'] for d in devs if d['utilPct'] is not None]
         result = {'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()), 'devices': devs,
                   'avgUtilPct': round(sum(utils) / len(utils), 1) if utils else None, 'errors': errors}
-        self._gpu_cache = (time.monotonic(), result)
         return result
+
+    @staticmethod
+    def _merge_gpu_metrics(devices, node, text):
+        for m in DCGM_LINE.finditer(text):
+            metric, labels = m.group(1), dict(DCGM_LABEL.findall(m.group(2)))
+            try:
+                value = float(m.group(3))
+            except ValueError:
+                continue
+            dev = devices.setdefault((node, labels.get('gpu')), {
+                'node': node, 'gpu': labels.get('gpu'), 'model': labels.get('modelName'),
+                'utilPct': None, 'fbUsedMiB': None, 'fbFreeMiB': None, 'pod': None, 'namespace': None})
+            if metric == 'DCGM_FI_DEV_GPU_UTIL':
+                dev['utilPct'] = value
+            elif metric == 'DCGM_FI_DEV_FB_USED':
+                dev['fbUsedMiB'] = value
+            elif metric == 'DCGM_FI_DEV_FB_FREE':
+                dev['fbFreeMiB'] = value
+            if labels.get('pod'):
+                dev['pod'] = labels['pod']
+            if labels.get('namespace'):
+                dev['namespace'] = labels['namespace']
 
     PROM_QUERY = ('/api/v1/namespaces/monitoring/services/'
                   'kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query=')

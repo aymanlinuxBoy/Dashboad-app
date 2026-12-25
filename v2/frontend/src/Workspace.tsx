@@ -5,6 +5,7 @@ import {
   HardDrive, LayoutDashboard, LayoutGrid, LogOut, Moon, Network, PanelLeft, Pencil, Plus, RefreshCw,
   ScrollText, Search, Server, SquareTerminal, Sun, Terminal, X, Layers3, type LucideIcon,
 } from 'lucide-react'
+import { panelEnabled, useCapabilities } from './capabilities'
 import { PANELS, type PanelId } from './panels'
 import { useSnapshot, type OpenPod } from './snapshot'
 import type { CustomTab } from './customTabs'
@@ -97,7 +98,8 @@ export function Workspace({ children, tab, tabs, user, editing, onSelect, onPod,
   const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark')
   const client = useQueryClient()
   const busy = useIsFetching() > 0
-  const destinations: Destination[] = [...builtins, ...tabs.map(t => ({ id: t.id, label: t.title, group: 'Custom tabs', icon: LayoutGrid }))]
+  const available = useCapabilities()
+  const destinations: Destination[] = [...builtins.filter(item => panelEnabled(item.id, available)), ...tabs.map(t => ({ id: t.id, label: t.title, group: 'Custom tabs', icon: LayoutGrid }))]
   const current = destinations.find(t => t.id === tab)!
   const title = editing ? (editing === 'new' ? 'New tab' : 'Edit tab') : current.label
   const scroll = useRef<HTMLDivElement>(null)
@@ -139,7 +141,7 @@ export function Workspace({ children, tab, tabs, user, editing, onSelect, onPod,
     <aside className="sidebar">
       <div className="identity"><Brand/><button ref={closeMenu} className="icon mobile-only" aria-label="Close menu" onClick={() => setMobile(false)}><X/></button></div>
       <nav aria-label="Console navigation">
-        {groups.map(([group]) => <div key={group}>
+        {groups.filter(([group]) => destinations.some(item => item.group === group)).map(([group]) => <div key={group}>
           <div className="nav-heading">{group}</div>
           {destinations.filter(i => i.group === group).map(({id,label,icon: Icon}) =>
             <button title={label} key={id} aria-label={label} aria-current={tab === id && !editing ? 'page' : undefined}

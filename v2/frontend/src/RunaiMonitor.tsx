@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react'
+import { useCapabilities } from './capabilities'
 import { useQuery } from '@tanstack/react-query'
 import { Cpu, Layers3, Server, Zap } from 'lucide-react'
 import { getJson } from './api'
@@ -61,7 +62,8 @@ function Table({ title, headers, rows }: {
 // ── Hooks ────────────────────────────────────────────────────────────────────
 
 function useGpu() {
-  return useQuery({ queryKey: ['gpu'], queryFn: () => getJson<GpuReport>('/api/gpu'), staleTime: 25_000 })
+  const enabled = useCapabilities().gpu
+  return useQuery({ enabled, queryKey: ['gpu'], queryFn: () => getJson<GpuReport>('/api/gpu'), staleTime: 25_000 })
 }
 
 // ── Main component ───────────────────────────────────────────────────────────
@@ -164,7 +166,7 @@ export default function RunaiMonitor() {
 
     </>}
     {/* Per-device GPU metrics */}
-    <section className="panel">
+    {gpu.isEnabled && <section className="panel">
       <div className="panel-heading">
         <h3>GPU devices</h3>
         {gpu.data && <span className="muted">avg {gpu.data.avgUtilPct ?? '—'}% utilization · {gpu.data.devices.length} devices</span>}
@@ -188,7 +190,7 @@ export default function RunaiMonitor() {
           ],
         }))}
       />}
-    </section>
+    </section>}
 
     {/* Project quota */}
     {Object.keys(projectQuota).length > 0 && <section className="panel">

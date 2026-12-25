@@ -103,11 +103,11 @@ def build_jobs(state, log_prewarm_seconds=0.0):
                          'or the warmed logs would expire before they are used.'
                          % (log_prewarm_seconds, state.log_ttl))
     jobs = []
-    if state.api is not None:
-        jobs += [
-            Job('runai-metrics', 25, lambda: state.api.metrics(state.projects)),       # cache 30 s
-            Job('runai-workloads', 25, lambda: state.api.workloads(state.projects)),   # cache 30 s
-        ]
+    providers = state.providers
+    if providers.metrics is not None:
+        jobs.append(Job('runai-metrics', 25, lambda: providers.metrics.metrics(state.projects)))
+    if providers.workloads is not None:
+        jobs.append(Job('runai-workloads', 25, lambda: providers.workloads.workloads(state.projects)))
     for view, kube in state.kube_views.items():
         jobs += [
             Job(view + '-snapshot', 25, kube.snapshot),                             # cache 30 s
@@ -115,11 +115,13 @@ def build_jobs(state, log_prewarm_seconds=0.0):
                 lambda v=view, k=kube: k.workloads_health(state.dash_config.namespaces(v),
                                                           state.dash_config.thresholds())),  # cache 30 s
             Job(view + '-storage', 55, kube.storage),                               # cache 60 s
-            Job(view + '-availability-vm', 55, lambda k=kube: k.availability(30, 'vm')),           # cache 60 s
-            Job(view + '-availability-kubernetes', 55,
-                lambda k=kube: k.availability(30, 'kubernetes')),                   # cache 60 s
             Job(view + '-namespaces', 240, kube.namespace_names),                   # cache 300 s
         ]
+        provider = providers.availability.get(view)
+        if provider is not None:
+            for level in ('vm', 'kubernetes'):
+                jobs.append(Job(view + '-availability-' + level, 55,
+                                lambda p=provider, mode=level: p.availability(30, mode)))
         if log_prewarm_seconds and log_prewarm_seconds > 0:
             jobs.append(Job(view + '-logs', log_prewarm_seconds, lambda v=view: prewarm_logs(state, v)))
     return jobs

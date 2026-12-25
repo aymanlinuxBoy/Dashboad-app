@@ -1,7 +1,7 @@
 import { ChevronRight, Search } from 'lucide-react'
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { getJson, type Cluster, type Severity, type WhWorkload, type WorkloadHealth } from '../api'
+import { useWorkloadHealth } from './useWorkloadHealth'
+import { type Cluster, type Severity, type WhWorkload } from '../api'
 
 import type { OpenPod } from '../snapshot'
 
@@ -45,11 +45,7 @@ export default function WorkloadHealthPanel({ cluster, active, onInspect, onPod 
   const [status, setStatus] = useState<StatusKey | ''>('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
 
-  const health = useQuery({
-    queryKey: ['workloads-health', cluster],
-    enabled: active,
-    queryFn: () => getJson<WorkloadHealth>('/api/workloads-health', { cluster }),
-  })
+  const health = useWorkloadHealth(cluster, active)
 
   if (!active) return null
   if (health.isPending) return <p role="status">Loading workload data…</p>

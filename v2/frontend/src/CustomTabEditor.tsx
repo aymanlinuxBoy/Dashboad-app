@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react'
+import { panelEnabled, useCapabilities } from './capabilities'
 import { PANELS, PANEL_IDS } from './panels'
 import type { CustomTab } from './customTabs'
 import type { SavedQuery } from './savedQueries'
@@ -13,6 +14,7 @@ type Props = {
 }
 
 export default function CustomTabEditor({ initial, queries, makeId, onSave, onDelete, onCancel }: Props) {
+  const available = useCapabilities()
   const headingId = useId()
   const [title, setTitle] = useState(initial?.title ?? '')
   const [picked, setPicked] = useState<string[]>(initial?.panels ?? [])
@@ -48,7 +50,7 @@ export default function CustomTabEditor({ initial, queries, makeId, onSave, onDe
 
       <fieldset className="panel-picker">
         <legend>What this tab shows</legend>
-        {PANEL_IDS.map(id => <label key={id} className="panel-choice">
+        {PANEL_IDS.filter(id => panelEnabled(id, available)).map(id => <label key={id} className="panel-choice">
           <input type="checkbox" checked={picked.includes(id)} onChange={() => toggle(id)} />
           <span>{PANELS[id].label}</span>
         </label>)}

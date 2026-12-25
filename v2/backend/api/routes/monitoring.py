@@ -10,10 +10,14 @@ from api.state import State
 def monitoring_router(state: State) -> APIRouter:
     router = APIRouter(prefix='/api')
 
+    providers = state.providers
+
     @router.get('/gpu')
     def gpu():
+        if providers.gpu is None:
+            return error_response(503, 'GPU inventory is disabled for this dashboard.')
         try:
-            return json_response(200, state.kube.gpu_devices())
+            return json_response(200, providers.gpu.gpu_devices())
         except Exception:
             return error_response(502, 'GPU data unavailable. Check kubectl access to the gpu-operator namespace.')
 
@@ -60,8 +64,11 @@ def monitoring_router(state: State) -> APIRouter:
         level_name = level or 'vm'
         if level_name not in ('vm', 'kubernetes'):
             return error_response(400, 'level must be vm or kubernetes.')
+        provider = providers.availability.get(view)
+        if provider is None:
+            return error_response(503, 'Availability is disabled for this cluster.')
         try:
-            return json_response(200, state.kube_views[view].availability(days_n, level_name))
+            return json_response(200, provider.availability(days_n, level_name))
         except Exception:
             return error_response(502, 'Availability data unavailable. Check kubectl access to the monitoring namespace.')
 

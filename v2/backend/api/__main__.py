@@ -51,8 +51,18 @@ def main():
         help='where data sources added in the UI are saved (env DATASOURCES_FILE)')
     args = parser.parse_args()
 
+    def selection(name, default, alternative):
+        value = os.environ.get(name, default).strip().lower()
+        if value not in (default, alternative):
+            parser.error(f'{name} must be {default} or {alternative}')
+        return value == default
+
+    runai_enabled = selection('DASHBOARD_MODE', 'runai', 'kubernetes') and not args.no_runai
+    gpu_enabled = selection('GPU_PROVIDER', 'dcgm', 'disabled')
+    availability_enabled = selection('AVAILABILITY_PROVIDER', 'prometheus', 'disabled')
+
     client = secret = None
-    if not args.no_runai:
+    if runai_enabled:
         client = os.environ.get('RUNAI_CLIENT_ID') or input('Run:ai client ID: ').strip()
         if not client:
             raise SystemExit('A client ID is required.')
@@ -75,6 +85,7 @@ def main():
 
     allowed = {'127.0.0.1:%d' % args.port, 'localhost:%d' % args.port, *(args.allowed_hosts or [])}
     state = build_state(
+        gpu_enabled=gpu_enabled, availability_enabled=availability_enabled,
         client=client, secret=secret, runai_base_url=args.runai_base_url,
         projects=set(args.projects) if args.projects else None,
         kube_context=args.kube_context, kubectl=args.kubectl,

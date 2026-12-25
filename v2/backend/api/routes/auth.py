@@ -19,7 +19,14 @@ def auth_router(state: State) -> APIRouter:
     router = APIRouter(prefix='/api')
 
     # Older clients and normally configured dashboards keep the existing response shape.
-    provider_flags = {'runaiEnabled': False} if state.api is None else {}
+    providers = state.providers
+    provider_flags = ({'runaiEnabled': False}
+                      if providers.metrics is None and providers.workloads is None else {})
+
+    if providers.gpu is None:
+        provider_flags['gpuEnabled'] = False
+    if not providers.availability:
+        provider_flags['availabilityEnabled'] = False
 
     @router.post('/login')
     def login(body: LoginIn):

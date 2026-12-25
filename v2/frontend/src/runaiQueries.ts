@@ -1,10 +1,7 @@
-import { createContext, useContext } from 'react'
+import { useCapabilities } from './capabilities'
 import { useQuery } from '@tanstack/react-query'
 import { getJson } from './api'
 import type { ProjectQuota, Series } from './OverviewCharts'
-
-// Servers predating the optional provider flag always require Run:ai.
-export const RunaiEnabled = createContext(true)
 
 type Value = number | null
 
@@ -26,12 +23,12 @@ export type Metrics = {
 export type Workload = { id: string; name: string; projectName: string; phase: string; gpuRequested: Value; runningSeconds: Value; pendingSeconds: Value }
 
 export function useMetrics() {
-  const enabled = useContext(RunaiEnabled)
+  const enabled = useCapabilities().runai
   return useQuery({ queryKey: ['metrics'], queryFn: () => getJson<Metrics>('/api/metrics'), enabled, staleTime: 25_000 })
 }
 
 export function useWorkloads() {
-  const enabled = useContext(RunaiEnabled)
+  const enabled = useCapabilities().runai
   return useQuery({
     queryKey: ['workloads'], queryFn: () => getJson<{ workloads: Workload[] }>('/api/workloads'),
     enabled, staleTime: 25_000,

@@ -38,3 +38,29 @@ cd v2/backend
 ```
 
 The parity tests start a temporary loopback server. No cluster credentials are required.
+
+## Provider settings
+
+Set these optional environment variables before starting the React backend.
+Existing installations can keep their current settings. Restart the API after changes.
+
+| Variable | Default | Alternative | Scope |
+| --- | --- | --- | --- |
+| `DASHBOARD_MODE` | `runai` | `kubernetes` | Kubernetes mode skips Run:ai credentials, metrics and workload inventory, just like `--no-runai`. Dashboard sign-in stays enabled. |
+| `GPU_PROVIDER` | `dcgm` | `disabled` | Controls per-device inventory at `/api/gpu` on the downstream cluster. |
+| `AVAILABILITY_PROVIDER` | `prometheus` | `disabled` | Controls `/api/availability` and its background jobs for both clusters. |
+
+For a Kubernetes environment without Run:ai or GPU exporters, run this from
+`v2/backend` with the virtual environment installed and kubeconfig set up.
+
+```sh
+DASHBOARD_MODE=kubernetes GPU_PROVIDER=disabled .venv/bin/python -m api
+```
+
+The [provider interfaces](api/providers.py) separate each read operation.
+[State](api/state.py) selects the clients used by routes and collector jobs.
+Use `provider_override` when injecting a complete alternative set before constructing
+the jobs and routes. Missing capabilities return HTTP 503 and skip collection.
+Successful partial reports retain their warnings and errors. Availability uses
+the requested cluster exclusively. Pod inspection and resource browsing always
+use Kubernetes. See the [contract tests](tests/test_providers.py).

@@ -84,12 +84,12 @@ class AuthUnit(unittest.TestCase):
             Auth('', PASSWORD)
 
 
-def make_client(enabled=True, runai=True):
+def make_client(enabled=True, runai=True, **options):
     kube = SimpleNamespace(kubectl='/bin/echo', context='downstream')
     state = State(api=SimpleNamespace() if runai else None, projects=None, kube=kube, kube_views={'downstream': kube, 'upstream': kube},
                   dash_config=None, loki_cluster={'downstream': 'downstream', 'upstream': 'local'},
                   loki=None, insights=None, allowed_hosts={HOST},
-                  auth=Auth(USER, PASSWORD) if enabled else None)
+                  auth=Auth(USER, PASSWORD) if enabled else None, **options)
     return TestClient(create_app(state))
 
 
@@ -151,6 +151,18 @@ class Routes(unittest.TestCase):
             response = client.get(path, headers=headers)
             self.assertEqual(response.status_code, 503)
             self.assertIn('disabled', response.json()['error'])
+
+    def test_disabled_panels_are_reported_only_after_authentication(self):
+        client = make_client(gpu_enabled=False, availability_enabled=False)
+        headers = {'host': HOST}
+        public = client.get('/api/session', headers=headers).json()
+        login = sign_in(client).json()
+        session = client.get('/api/session', headers=headers).json()
+        for flag in ('gpuEnabled', 'availabilityEnabled'):
+            self.assertNotIn(flag, public)
+            self.assertIs(login[flag], False)
+            self.assertIs(session[flag], False)
+        self.assertNotIn('runaiEnabled', session)
 
     def test_a_forged_cookie_does_not_work(self):
         self.client.cookies.set(auth_module.COOKIE, 'forged-token')

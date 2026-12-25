@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { getJson, postJson, SIGNED_OUT_EVENT, type Cluster } from './api'
 import Login from './Login'
-import { RunaiEnabled } from './runaiQueries'
+import { CapabilityContext, capabilities, panelEnabled, useCapabilities, type ProviderFlags } from './capabilities'
 import { closeTerminalSession } from './terminalSession'
 import Logs from './Logs'
 import CustomTabEditor from './CustomTabEditor'
@@ -31,6 +31,7 @@ function PodDialog({ pod, close }: { pod: Pod; close: () => void }) {
 }
 
 function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => void }) {
+  const available = useCapabilities()
   const [customTabs, setCustomTabs] = useState<CustomTab[]>(() => loadCustomTabs())
   const [tab, setTab] = useState<string>('overview')
   const [editing, setEditing] = useState<string | null>(null) // 'new', or the id of the tab being edited
@@ -89,7 +90,9 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
         />
       ) : current ? (
         <div className="custom-tab">
-          {current.panels.map(id => {
+          {!current.panels.some(id => panelEnabled(id, available)) &&
+            <p className="muted">These panels are disabled in this environment. Your layout is saved.</p>}
+          {current.panels.filter(id => panelEnabled(id, available)).map(id => {
             if (isPanelId(id)) return <div key={id} className="custom-panel">{PANELS[id].render(openPod)}</div>
             // A saved query that was deleted is skipped, so the rest of the tab still shows.
             const query = queries.find(q => q.id === id)
@@ -97,14 +100,14 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
           })}
         </div>
       ) : (
-        isPanelId(tab) && PANELS[tab].render(openPod)
+        isPanelId(tab) && panelEnabled(tab, available) && PANELS[tab].render(openPod)
       )}
       {pod && <PodDialog pod={pod} close={() => setPod(null)}/>}
     </Workspace>
   )
 }
 
-type SessionInfo = { enabled: boolean; authenticated: boolean; user: string | null; runaiEnabled?: boolean }
+type SessionInfo = { enabled: boolean; authenticated: boolean; user: string | null } & ProviderFlags
 
 // Checks the session first. Until the backend says the user is signed in, no dashboard panel
 // mounts, so no data requests are made.
@@ -112,7 +115,7 @@ export default function App() {
   const client = useQueryClient()
   const [state, setState] = useState<'checking' | 'out' | 'in'>('checking')
   const [user, setUser] = useState<string | null>(null)
-  const [runaiEnabled, setRunaiEnabled] = useState(true)
+  const [available, setAvailable] = useState(() => capabilities({}))
 
   // Clear session-bound data after the dashboard has unmounted, including on expiry.
   useEffect(() => {
@@ -125,7 +128,7 @@ export default function App() {
       .then(info => {
         if (!alive) return
         setUser(info.user)
-        setRunaiEnabled(info.runaiEnabled !== false)
+        setAvailable(capabilities(info))
         setState(info.authenticated ? 'in' : 'out')
       })
       .catch(() => { if (alive) setState('out') })
@@ -144,10 +147,10 @@ export default function App() {
   }
 
   if (state === 'checking') return <main className="checking"><p>Loading…</p></main>
-  if (state === 'out') return <Login onSignedIn={(name, enabled) => {
+  if (state === 'out') return <Login onSignedIn={(name, flags) => {
     setUser(name)
-    setRunaiEnabled(enabled)
+    setAvailable(capabilities(flags))
     setState('in')
   }} />
-  return <RunaiEnabled value={runaiEnabled}><Dashboard user={user} onSignOut={() => void signOut()} /></RunaiEnabled>
+  return <CapabilityContext value={available}><Dashboard user={user} onSignOut={() => void signOut()} /></CapabilityContext>
 }

@@ -1,3 +1,4 @@
+import { useCapabilities } from './capabilities'
 import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { sendJson, type QueryResult } from './api'
@@ -28,7 +29,8 @@ export function ProjectValue({ row, metric }: { row?: ProjectQuota; metric: 'GPU
 }
 
 export function Utilization({ series: history = [], loading }: { series?: Series; loading: boolean }) {
-  const fallback = !loading && !history.some(p => p.v != null)
+  const { gpu, runai } = useCapabilities()
+  const fallback = gpu && !loading && !history.some(p => p.v != null)
   const dcgm = useQuery({
     queryKey: ['dcgm-history', 'downstream'],
     enabled: fallback,
@@ -57,9 +59,10 @@ export function Utilization({ series: history = [], loading }: { series?: Series
     } else segments.push({start:i, end:i, points:point})
   })
   const ticks = series.map((_,i) => i).filter(i => i % Math.ceil(series.length/6) === 0 && i < series.length-1)
+  if (!gpu && !runai) return null
   return <section className="surface utilization">
     <div className="panel-heading"><h3>GPU utilization</h3><span className="time-range"><Clock3 size={14}/>Last hour</span></div>
-    {fallback && <small className="muted">Run:ai history unavailable · Downstream DCGM device average</small>}
+    {fallback && <small className="muted">{runai && 'Run:ai history unavailable · '}Downstream DCGM device average</small>}
     {fallback && dcgm.isError && <p role="alert">{dcgm.error.message}</p>}
     {last < 0 ? <p className="empty">{loading || (fallback && dcgm.isPending) ? 'Loading utilization…' : 'No utilization samples for this hour.'}</p> :
       <><div className="reading"><b>{current?.v == null ? '—' : Number(current.v.toFixed(1))+'%'}</b>

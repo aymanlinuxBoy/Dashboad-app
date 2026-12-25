@@ -1,4 +1,5 @@
 """Project time series supported by Run:ai, kept separate from the standalone dashboard."""
+from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, quote
 
@@ -30,29 +31,36 @@ class Runai(BaseRunai):
         missing = {}
         available = {p['name']: p for p in self._paged('/api/v1/org-unit/projects', 'projects') if p.get('name')}
         params = urlencode(dict(report['window'], metricType=['GPU_QUOTA', 'GPU_ALLOCATION']), doseq=True)
-        for name in sorted(available if projects is None else projects):
+
+        def read_project(name):
             project = available.get(name, {})
             pid = project.get('id')
             if pid is None:
-                rows[name] = {'error': 'project not found'}
-                continue
+                return name, None, {'error': 'project not found'}, []
             department = project.get('departmentName') or project.get('department')
             if isinstance(department, dict):
                 department = department.get('name')
-            row = rows[name] = {'department': department if isinstance(department, str) else None}
+            row = {'department': department if isinstance(department, str) else None}
+            absent = []
             try:
                 path = '/api/v1/org-unit/projects/%s/metrics?%s' % (quote(str(pid), safe=''), params)
                 row.update(self._series(self._get(path)))
                 absent = [key for key in ('GPU_QUOTA', 'GPU_ALLOCATION')
                           if not any(point['v'] is not None for point in row.get(key, []))]
-                if absent:
-                    missing[str(pid)] = (row, absent)
             except HTTPError as exc:
                 row['error'] = 'Run:ai returned HTTP %s' % exc.code
             except (URLError, TimeoutError):
                 row['error'] = 'Cannot reach Run:ai'
             except (TypeError, KeyError, AttributeError, ValueError):
                 row['error'] = 'Unexpected project metrics response'
+            return name, str(pid), row, absent
+
+        names = sorted(available if projects is None else projects)
+        with ThreadPoolExecutor(max_workers=self.REQUEST_LIMIT) as pool:
+            for name, pid, row, absent in pool.map(read_project, names):
+                rows[name] = row
+                if absent:
+                    missing[pid] = (row, absent)
         if missing:
             report['errors']['projectHistory'] = (
                 'Run:ai returned incomplete GPU history for %d projects. Current Kubernetes values are marked separately.'

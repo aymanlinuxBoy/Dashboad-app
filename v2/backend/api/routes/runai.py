@@ -11,21 +11,25 @@ from api.state import State
 def runai_router(state: State) -> APIRouter:
     router = APIRouter(prefix='/api')
 
+    providers = state.providers
+
     @router.get('/metrics')
     def metrics():
-        if state.api is None:
+        provider = providers.metrics
+        if provider is None:
             return error_response(503, 'Run:ai is disabled for this dashboard.')
         try:
-            return json_response(200, state.api.metrics(state.projects))
+            return json_response(200, provider.metrics(state.projects))
         except Exception:
             return error_response(502, 'Metrics unavailable. Check Run:ai connectivity and permissions.')
 
     @router.get('/workloads')
     def workloads():
-        if state.api is None:
+        provider = providers.workloads
+        if provider is None:
             return error_response(503, 'Run:ai is disabled for this dashboard.')
         try:
-            rows = state.api.workloads(state.projects)
+            rows = provider.workloads(state.projects)
             return json_response(200, {
                 'workloads': rows,
                 'updatedAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
