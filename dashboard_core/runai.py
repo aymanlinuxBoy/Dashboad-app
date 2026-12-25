@@ -17,7 +17,7 @@ class Runai(StaleCache):
     def __init__(self, client_id, secret, base_url=BASE):
         self.client_id, self.secret, self.base = client_id, secret, base_url
         self.token, self.until = None, 0
-        self._ids, self._cache = {}, None
+        self._cluster_info = None
         self._init_cache()
         self._auth_lock = threading.Lock()
         self._good = {}  # last successful value per metrics section, shown when a refresh fails
@@ -125,10 +125,10 @@ class Runai(StaleCache):
         return out
 
     def _cluster(self):
-        if 'clusterObj' not in self._ids:
+        if self._cluster_info is None:
             clusters = self._get('/api/v1/clusters')
-            self._ids['clusterObj'] = clusters[0] if clusters else {}
-        return self._ids['clusterObj']
+            self._cluster_info = clusters[0] if clusters else {}
+        return self._cluster_info
 
     def _cluster_uuid(self):
         return self._cluster().get('uuid')
@@ -153,14 +153,6 @@ class Runai(StaleCache):
             grp['readyNodes'] += n.get('status') == 'Ready'
         return {'byType': sorted(groups.values(), key=lambda g: (-g['gpus'], g['gpuType'])),
                 'nodes': sorted(rows, key=lambda r: (r['gpuType'], r['name'] or ''))}
-
-    def _project_id(self, name):
-        key = 'project:' + name
-        if key not in self._ids:
-            found = next((str(p.get('id')) for p in self._paged('/api/v1/org-unit/projects', 'projects')
-                          if p.get('name') == name), None)
-            self._ids[key] = found
-        return self._ids[key]
 
     def metrics(self, projects):
         key = ('metrics', tuple(sorted(projects)) if projects is not None else None)

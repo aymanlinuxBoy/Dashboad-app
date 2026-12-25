@@ -1,32 +1,55 @@
-# React + TypeScript + Vite
+# ClusterPulse React developer guide
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Use Node 22.12+ and Python 3.12 to match CI. Run the commands below from the repository root.
 
-Currently, two official plugins are available:
+## Start locally
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Install the dependencies once.
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+(cd v2/frontend && npm ci)
+python3 -m venv v2/backend/.venv
+v2/backend/.venv/bin/python -m pip install -r v2/backend/requirements-dev.txt
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+Start FastAPI in one terminal. For Kubernetes-only development, use the following command.
+
+```sh
+(cd v2/backend && .venv/bin/python -m api --no-runai)
+```
+
+Enter a local dashboard password of at least 12 characters when prompted.
+Omit `--no-runai` to use Run:ai credentials. Live Kubernetes reads use your
+`kubectl` contexts. See [provider settings](../backend/README.md#provider-settings).
+
+In a second terminal, start Vite and open the local URL it prints. Sign in as
+`admin` unless you set `DASHBOARD_USER`. Vite forwards API requests to port 8088.
+
+```sh
+(cd v2/frontend && npm run dev)
+```
+
+## Trace a change
+
+| Task | Start here |
+| --- | --- |
+| Authentication and selected tab | [App.tsx](src/App.tsx) and [Login.tsx](src/Login.tsx) |
+| Navigation, search and custom panels | [Workspace.tsx](src/Workspace.tsx), [panels.tsx](src/panels.tsx) and [capabilities.ts](src/capabilities.ts) |
+| Overview counts and health | [ClusterMetrics.tsx](src/ClusterMetrics.tsx) and [overview](src/overview) |
+| Resource browsing, YAML and events | [Kubernetes guide](../RESOURCE_BROWSER.md) |
+| Requests and refresh | [api.ts](src/api.ts), [main.tsx](src/main.tsx), [runaiQueries.ts](src/runaiQueries.ts) and [usePromQL.ts](src/usePromQL.ts) |
+| API handlers and provider selection | [Backend guide](../backend/README.md) |
+
+When reviewing a metrics change, check that missing samples remain distinct from
+zero, partial results show warnings and refresh preserves the current selection.
+
+## Check a change
+
+```sh
+(cd v2/frontend && npm run lint && node --test tests/*.test.mjs && npm run build)
+(cd v2/backend && .venv/bin/python -m unittest discover -s tests)
+python3 -m unittest discover -s tests
+```
+
+The last command covers providers shared with the original dashboard.
+For a single-server preview and deployment details, see the [repository guide](../../README.md).

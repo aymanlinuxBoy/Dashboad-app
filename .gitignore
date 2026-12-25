@@ -4,11 +4,21 @@ ci-kubeconfig.yaml
 *kubeconfig*.yaml
 !deploy/k8s/05-secret-upstream-kubeconfig.example.yaml
 
-# Data sources added in the dashboard UI (stage 1, saved locally)
+# Local dashboard data and developer artifacts
 v2/backend/data/
+.DS_Store
+.venv/
+.env
+.env.local
+/.claude/settings.local.json
+/backups/
+/screenshots/
+/screenshots 2/
+/Runai-Dashboard-Screenshots.zip
+/work/clusterpulse-refactoring.html
+/work/phase-6-validation.md
 
 # Python and Node build output
 __pycache__/
 *.pyc
 node_modules/
-v2/frontend/dist/

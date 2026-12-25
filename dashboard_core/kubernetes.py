@@ -23,7 +23,6 @@ class Kube(StaleCache):
 
     def __init__(self, kubectl, context):
         self.kubectl, self.context = kubectl, context
-        self._cache = None
         self._init_cache()
 
     def _run(self, args):

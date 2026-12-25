@@ -1,12 +1,14 @@
-# Dashboad-app
+# ClusterPulse
 
-Read-only Run:ai + Kubernetes monitoring dashboard. See `AGENTS.md` for architecture and routes.
+ClusterPulse monitors Kubernetes clusters and Run:ai GPU workloads. The two dashboards
+share monitoring clients and deploy independently.
 
 ## Where to make changes
 
-- The React dashboard lives in [v2/frontend](v2/frontend) and its FastAPI server in
-  [v2/backend/api](v2/backend/api). See the [backend route map](v2/backend/README.md)
-  and [Kubernetes resource guide](v2/RESOURCE_BROWSER.md) for implementation and test locations.
+- Start with the [React developer guide](v2/frontend/README.md) for setup, feature
+  locations and tests. See the [FastAPI route map](v2/backend/README.md) for providers
+  and environment settings, and the [Kubernetes resource guide](v2/RESOURCE_BROWSER.md)
+  for the browser and inspectors.
 - The original dashboard uses [app-v2.py](app-v2.py) to serve [index.html](index.html).
 - Both servers import [dashboard_core](dashboard_core) for Run:ai, Kubernetes, Prometheus
   and Loki data. Keep shared provider code independent of either HTTP server and use only
