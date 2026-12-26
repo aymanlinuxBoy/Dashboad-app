@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { skipToken, useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { getJson, type Cluster, type NamespaceResponse } from '../api'
+import { getJson, type Cluster } from '../api'
 import type { Collection, Resource } from './resourceModel'
 
 type Catalog = { resources: Collection[]; partial: boolean }
@@ -12,14 +12,6 @@ export function useResourceCatalog(cluster: Cluster) {
     queryFn: ({ signal }) => getJson<Catalog>('/api/resources', { cluster }, signal),
     staleTime: 60_000,
     refetchInterval: 60_000,
-  })
-}
-
-export function useNamespaces(cluster: Cluster) {
-  return useQuery({
-    queryKey: ['namespaces', cluster],
-    queryFn: ({ signal }) => getJson<NamespaceResponse>('/api/namespaces', { cluster }, signal),
-    staleTime: 30_000,
   })
 }
 

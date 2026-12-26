@@ -4,9 +4,10 @@ import { getJson, type CollectorJob, type CollectorStatus } from './api'
 // Shows whether the backend answers and how each background job is doing.
 // A job is "stale" when its last success is older than three of its intervals while the collector is active.
 
-type JobState = 'ok' | 'error' | 'waiting' | 'stale'
+type JobState = 'ok' | 'error' | 'waiting' | 'stale' | 'idle'
 
 function jobState(job: CollectorJob, active: boolean, now: number): JobState {
+  if (job.active === false) return 'idle'
   if (job.lastError) return 'error'
   if (job.lastOkAt == null) return 'waiting'
   if (active && now - job.lastOkAt * 1000 > 3 * job.intervalSeconds * 1000) return 'stale'
@@ -16,7 +17,8 @@ function jobState(job: CollectorJob, active: boolean, now: number): JobState {
 const LABELS: Record<JobState, { text: string; cls: string }> = {
   ok: { text: 'OK', cls: 'healthy' },
   error: { text: 'Failing', cls: 'critical' },
-  waiting: { text: 'Waiting for first page load', cls: 'info' },
+  waiting: { text: 'Waiting for first refresh', cls: 'info' },
+  idle: { text: 'Idle', cls: 'info' },
   stale: { text: 'Stale', cls: 'warn' },
 }
 
@@ -61,8 +63,8 @@ export default function SystemStatus() {
       </header>
 
       <p>
-        Collector {active ? 'active: it is refreshing data while the dashboard is in use' : 'idle: nobody has used the dashboard recently, so it is not collecting'}.
-        {data.idleSeconds != null && ` It goes idle after ${Math.round(data.idleSeconds / 60)} minutes without a page request.`}
+        Collector {active ? 'active' : 'idle'}. Only recently viewed data and configured log preloads refresh in the background.
+        {data.idleSeconds != null && ` Each view goes idle after ${Math.round(data.idleSeconds / 60)} minutes without a request.`}
       </p>
 
       <div className="cards">

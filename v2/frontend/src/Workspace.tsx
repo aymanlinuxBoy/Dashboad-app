@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 import {
   Activity, Bell, Box, Boxes, ChartNoAxesCombined, ChevronRight, Clock3, Cpu, Database,
@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { panelEnabled, useCapabilities } from './capabilities'
 import { PANELS, type PanelId } from './panels'
-import { useSnapshot, type OpenPod } from './snapshot'
+import { useSnapshot, type OpenPod } from './kubernetes/snapshot'
 import type { CustomTab } from './customTabs'
 import type { Cluster } from './api'
 
@@ -174,7 +174,7 @@ export function Workspace({ children, tab, tabs, user, editing, onSelect, onPod,
       <main id="section-content" aria-label={title} ref={scroll}>
         {current.group === 'Custom tabs' && !editing && <div className="panel-heading"><h1>{title}</h1>
           <button onClick={() => onEdit(tab)}><Pencil size={14}/>Edit tab</button></div>}
-        {children}
+        <Suspense fallback={<p role="status">Loading {title}…</p>}>{children}</Suspense>
       </main>
     </div>
     {search && <Palette items={destinations} navigate={navigate} openPod={(ns,p,c) => { setSearch(false); onPod(ns,p,c) }} close={() => setSearch(false)}/>}

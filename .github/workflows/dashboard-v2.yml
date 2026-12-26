@@ -73,9 +73,7 @@ jobs:
           cache: npm
           cache-dependency-path: v2/frontend/package-lock.json
       - run: npm ci
-      - run: npm run lint
-      - run: node --test tests/*.test.mjs
-      - run: npm run build
+      - run: npm run check
 
   release:
     needs: [test-backend, test-frontend]

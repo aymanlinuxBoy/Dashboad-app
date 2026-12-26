@@ -1,6 +1,5 @@
-import type { ProjectQuota } from '../OverviewCharts'
-import type { Metrics, Workload } from '../runaiQueries'
-import type { NodeInfo, Snapshot } from '../snapshot'
+import type { ProjectQuota, Metrics, Workload } from '../runai/runaiQueries'
+import type { NodeInfo, Snapshot } from '../kubernetes/snapshot'
 
 type RunaiNode = NonNullable<Metrics['sections']['gpuNodes']>['nodes'][number]
 type Pod = Snapshot['pods'][number]

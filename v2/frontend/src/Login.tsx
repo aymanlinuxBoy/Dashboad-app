@@ -3,7 +3,7 @@ import { ArrowRight, Eye, EyeOff } from 'lucide-react'
 import gpuCluster from './gpu-cluster.svg'
 import { Brand } from './Workspace'
 import type { ProviderFlags } from './capabilities'
-import { postJson } from './api'
+import { sendJson } from './api'
 
 // Shown until the backend accepts a user name and password (POST /api/login sets the session cookie).
 export default function Login({ onSignedIn }: { onSignedIn: (user: string, flags: ProviderFlags) => void }) {
@@ -19,7 +19,7 @@ export default function Login({ onSignedIn }: { onSignedIn: (user: string, flags
     setBusy(true)
     setError(null)
     try {
-      const result = await postJson<{ ok: boolean; user: string } & ProviderFlags>('/api/login', { username, password })
+      const result = await sendJson<{ ok: boolean; user: string } & ProviderFlags>('POST', '/api/login', { username, password })
       setPassword('')
       onSignedIn(result.user, result)
     } catch (err) {

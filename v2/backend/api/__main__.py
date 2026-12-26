@@ -95,8 +95,6 @@ def main():
         collector_enabled=not args.no_collector, collector_idle=args.collector_idle,
         log_prewarm=args.log_prewarm, datasource_path=args.datasources_file, auth=auth,
     )
-    if state.collector is not None:
-        state.collector.start()
     print('Open http://%s:%d — stop with Ctrl+C' % (args.bind_host, args.port))
     # One worker: the caches live in this process, so more workers would each keep their own copy.
     uvicorn.run(create_app(state), host=args.bind_host, port=args.port, workers=1)

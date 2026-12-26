@@ -1,9 +1,10 @@
+import { useNamespaces } from './kubernetes/useNamespaces'
 import { ArrowLeft, Search, ScanSearch } from 'lucide-react'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import PodTabs from './kubernetes/PodTabs'
-import type { PodView } from './snapshot'
-import { getJson, type Cluster, type NamespaceResponse } from './api'
+import type { PodView } from './kubernetes/snapshot'
+import { getJson, type Cluster } from './api'
 
 type PodCount = { namespace: string; pod: string; lines: number; errors: number }
 type Line = { time: string; namespace: string; pod: string; level: string; message: string }
@@ -44,8 +45,7 @@ export default function Logs({ initialPod }: { initialPod?: {namespace: string; 
   const [minutes, setMinutes] = useState('5')
   const [draft, setDraft] = useState('')
   const [q, setQ] = useState('')
-  const namespaces = useQuery({ queryKey: ['namespaces', cluster], enabled: !initialPod && view === 'logs',
-    queryFn: () => getJson<NamespaceResponse>('/api/namespaces', { cluster }) })
+  const namespaces = useNamespaces(cluster, !initialPod && view === 'logs')
   const ns = selected?.namespace ?? namespace
   const params = { cluster, namespace: ns, exact: ns === '__all__' ? '0' : '1', q }
   const logs = useQuery({ queryKey: ['logs', params, minutes, selected?.pod], retry: false, staleTime: 20_000, enabled: view === 'logs',

@@ -1,24 +1,16 @@
-import { useCapabilities } from './capabilities'
+import type { ProjectQuota, Series } from '../runai/runaiQueries'
+import { useCapabilities } from '../capabilities'
 import { useId, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { sendJson, type QueryResult } from './api'
+import { sendJson, type QueryResult } from '../api'
 import { Clock3, Server } from 'lucide-react'
-import type { NodeInfo } from './snapshot'
+import type { NodeInfo } from '../kubernetes/snapshot'
 
-export type Series = { t?: string | number; v: number | null }[]
 function time(t: string | number | undefined) {
   if (t == null) return ''
   const raw = typeof t === 'string' && /^\d+$/.test(t) ? Number(t) : t
   const date = new Date(typeof raw === 'number' && raw < 1e12 ? raw*1000 : raw)
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',hour12:false})
-}
-
-export type ProjectQuota = {
-  GPU_QUOTA?: Series
-  GPU_ALLOCATION?: Series
-  current?: { GPU_QUOTA?: number; GPU_ALLOCATION?: number }
-  department?: string | null
-  error?: string
 }
 
 export function ProjectValue({ row, metric }: { row?: ProjectQuota; metric: 'GPU_QUOTA' | 'GPU_ALLOCATION' }) {

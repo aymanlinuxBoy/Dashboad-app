@@ -1,32 +1,10 @@
-import { type ReactNode } from 'react'
-import { useCapabilities } from './capabilities'
-import { useQuery } from '@tanstack/react-query'
+import { MetricsTable } from '../shared/MetricsTable'
+import { workloadDuration } from './workloadDuration'
+import { useGpu } from '../gpu/useGpu'
 import { Cpu, Layers3, Server, Zap } from 'lucide-react'
-import { getJson } from './api'
-import { useMetrics, useWorkloads, type Workload } from './runaiQueries'
+import { useMetrics, useWorkloads } from './runaiQueries'
 import RunaiWarnings from './RunaiWarnings'
-import { Utilization, WorkloadChart, ProjectValue } from './OverviewCharts'
-
-// ── Types ────────────────────────────────────────────────────────────────────
-
-type Device = {
-  node: string | null; gpu: string | null; model: string | null
-  utilPct: number | null; fbUsedMiB: number | null; fbFreeMiB: number | null
-  namespace: string | null; pod: string | null
-}
-
-type GpuReport = { updatedAt: string; devices: Device[]; avgUtilPct: number | null; errors: Record<string, string> }
-
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-
-function elapsed(w: Workload) {
-  const secs = w.runningSeconds ?? w.pendingSeconds
-  if (secs == null) return '—'
-  const h = Math.floor(secs / 3600)
-  const m = Math.floor((secs % 3600) / 60)
-  return (w.runningSeconds == null ? 'P ' : '') + h + 'h ' + m + 'm'
-}
+import { Utilization, WorkloadChart, ProjectValue } from '../overview/OverviewCharts'
 
 function PhaseBadge({ phase }: { phase: string }) {
   const cls = phase === 'Running' ? 'healthy' : phase === 'Pending' ? 'warn' : phase === 'Failed' ? 'critical' : 'info'
@@ -44,32 +22,8 @@ function SummaryCard({ icon: Icon, color, label, value, sub }: {
   </button>
 }
 
-function Table({ title, headers, rows }: {
-  title: string
-  headers: string[]
-  rows: { key: string; cells: (string | number | null | ReactNode)[] }[]
-}) {
-  return <div className="table-wrap"><table aria-label={title}><thead><tr>
-    {headers.map(h => <th scope="col" key={h}>{h}</th>)}
-  </tr></thead><tbody>
-    {rows.map(row => <tr key={row.key}>
-      {row.cells.map((v, i) => <td key={headers[i]}>{v ?? '—'}</td>)}
-    </tr>)}
-    {!rows.length && <tr><td colSpan={headers.length}>No records.</td></tr>}
-  </tbody></table></div>
-}
-
-// ── Hooks ────────────────────────────────────────────────────────────────────
-
-function useGpu() {
-  const enabled = useCapabilities().gpu
-  return useQuery({ enabled, queryKey: ['gpu'], queryFn: () => getJson<GpuReport>('/api/gpu'), staleTime: 25_000 })
-}
-
-// ── Main component ───────────────────────────────────────────────────────────
-
 export default function RunaiMonitor() {
-  const metrics = useMetrics()
+  const metrics = useMetrics('all')
   const workloads = useWorkloads()
   const gpu = useGpu()
 
@@ -120,16 +74,16 @@ export default function RunaiMonitor() {
     <section className="panel">
       <div className="panel-heading">
         <h3>Workloads</h3>
-        <span className="muted">{records.length} total</span>
+        {workloads.data && <span className="muted">{records.length} total</span>}
       </div>
       {workloads.isPending && <p>Loading workloads…</p>}
       {workloads.isError && <p className="error" role="alert">{workloads.error.message}</p>}
-      {!workloads.isPending && <Table
+      {workloads.data && <MetricsTable
         title="Run:ai workloads"
         headers={['Workload', 'Project', 'Phase', 'GPUs requested', 'Duration']}
         rows={records.map(w => ({
           key: w.id,
-          cells: [w.name, w.projectName, <PhaseBadge key="phase" phase={w.phase} />, w.gpuRequested, elapsed(w)],
+          cells: [w.name, w.projectName, <PhaseBadge key="phase" phase={w.phase} />, w.gpuRequested, workloadDuration(w)],
         }))}
       />}
     </section>
@@ -138,7 +92,7 @@ export default function RunaiMonitor() {
     <section className="panel">
       <h3>GPU node pools</h3>
       {metrics.isPending && <p>Loading node pools…</p>}
-      {gpuNodes ? <Table
+      {gpuNodes ? <MetricsTable
         title="GPU node pools"
         headers={['GPU type', 'Nodes', 'Ready nodes', 'GPUs', 'GPU memory (GiB)']}
         rows={gpuNodes.byType.map(t => ({
@@ -149,7 +103,7 @@ export default function RunaiMonitor() {
 
       {gpuNodes && <>
         <h3 style={{ marginTop: 20 }}>Node inventory</h3>
-        <Table
+        <MetricsTable
           title="GPU node inventory"
           headers={['Node', 'Status', 'Node pool', 'GPU type', 'GPUs', 'GPU memory (GiB)']}
           rows={gpuNodes.nodes.map(n => ({
@@ -173,11 +127,13 @@ export default function RunaiMonitor() {
       </div>
       {gpu.isPending && <p>Loading GPU devices…</p>}
       {gpu.isError && <p className="error" role="alert">{gpu.error.message}</p>}
-      {gpu.data && <Table
+      {Object.entries(gpu.data?.errors ?? {}).map(([source, message]) =>
+        <p key={source} role="status">{source}: {message}</p>)}
+      {gpu.data && <MetricsTable
         title="GPU devices"
         headers={['Node', 'GPU', 'Model', 'Utilization', 'Used MiB', 'Total MiB', 'Pod']}
-        rows={gpu.data.devices.map((d, i) => ({
-          key: String(i),
+        rows={gpu.data.devices.map(d => ({
+          key: JSON.stringify([d.node, d.gpu]),
           cells: [
             d.node, d.gpu, d.model,
             d.utilPct !== null ? <span key="u" className="usage">
@@ -198,7 +154,7 @@ export default function RunaiMonitor() {
         <h3>Project GPU quota</h3>
         <span className="muted">{projectCount} projects</span>
       </div>
-      <Table
+      <MetricsTable
         title="Project GPU quota"
         headers={['Project', 'Department', 'GPU quota', 'Allocated GPUs']}
         rows={Object.entries(projectQuota).map(([project, q]) => {

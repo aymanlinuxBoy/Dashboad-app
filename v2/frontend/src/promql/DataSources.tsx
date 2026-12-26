@@ -1,6 +1,7 @@
+import { useDataSources } from './useDataSources'
 import { useState, type FormEvent } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getJson, sendJson, type DataSource } from './api'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { sendJson, type DataSource } from '../api'
 
 // Add and remove Prometheus-compatible data sources (for example Prometheus or Thanos Query).
 // Any dashboard user can add one for now; management comes later.
@@ -9,10 +10,7 @@ export default function DataSources() {
   const [name, setName] = useState('')
   const [url, setUrl] = useState('')
 
-  const list = useQuery({
-    queryKey: ['datasources'],
-    queryFn: () => getJson<{ sources: DataSource[] }>('/api/datasources'),
-  })
+  const list = useDataSources()
 
   const add = useMutation({
     mutationFn: () => sendJson<DataSource>('POST', '/api/datasources', { name, url }),

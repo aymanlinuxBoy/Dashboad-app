@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { AlignLeft, Box, FileCode2 } from 'lucide-react'
 import type { Cluster } from '../api'
-import type { OpenPod, PodView } from '../snapshot'
+import type { OpenPod, PodView } from './snapshot'
 import type { Collection, Resource } from './resourceModel'
 import DeploymentDetails from './DeploymentDetails'
 import PodTabs from './PodTabs'

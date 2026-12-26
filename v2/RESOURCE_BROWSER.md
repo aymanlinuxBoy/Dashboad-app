@@ -94,7 +94,7 @@ test servers. They do not require cluster credentials.
 
 ```sh
 (cd v2/backend && python -m unittest discover -s tests)
-(cd v2/frontend && npm run lint && node --test tests/*.test.mjs && npm run build)
+(cd v2/frontend && npm run check)
 ```
 
 When checking the app manually, restart FastAPI after route changes. If FastAPI serves

@@ -1,33 +1,11 @@
-import { useQuery } from '@tanstack/react-query'
-import { getJson } from './api'
-
-type Device = {
-  node: string | null
-  gpu: string | null
-  model: string | null
-  utilPct: number | null
-  fbUsedMiB: number | null
-  fbFreeMiB: number | null
-  namespace: string | null
-  pod: string | null
-}
-
-type GpuReport = {
-  updatedAt: string
-  devices: Device[]
-  avgUtilPct: number | null
-  errors: Record<string, string>
-}
+import { useGpu } from './useGpu'
 
 function percent(value: number | null) {
   return value === null ? '—' : value + '%'
 }
 
 export default function GpuMetrics() {
-  const query = useQuery({
-    queryKey: ['gpu'],
-    queryFn: () => getJson<GpuReport>('/api/gpu'),
-  })
+  const query = useGpu()
   const report = query.data
 
   return <section className="panel">

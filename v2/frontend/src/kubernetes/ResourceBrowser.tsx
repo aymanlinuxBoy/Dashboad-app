@@ -4,12 +4,13 @@ import {
   ListFilter, Network, RefreshCw, Search, Server, Settings2, Shield, type LucideIcon,
 } from 'lucide-react'
 import type { Cluster } from '../api'
-import type { OpenPod } from '../snapshot'
+import type { OpenPod } from './snapshot'
 import {
   label, resourceGroups, resourceKey, sections, selectedResource, visibleResources,
   type Collection, type Resource, type ResourceTarget, type SortField,
 } from './resourceModel'
-import { useNamespaces, useResourceCatalog, useResourceList } from './resourceQueries'
+import { useNamespaces } from './useNamespaces'
+import { useResourceCatalog, useResourceList } from './resourceQueries'
 import ResourceDetails from './ResourceDetails'
 import ResourceRows from './ResourceRows'
 import ResourceYaml, { type ManifestTarget } from './ResourceYaml'

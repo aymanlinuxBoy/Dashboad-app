@@ -120,13 +120,13 @@ function drawCluster(doc: jsPDF, report: ClusterReport, vm: boolean) {
       drawRing(doc, cell.x + cell.width / 2, cell.y + cell.height / 2, 23, nodeRingUp(node, report.notReady.has(node.node)))
     },
     body: data.nodes.map(n => {
-      const ready = readiness.get(n.node)
+      const state = readiness.get(n.node) ?? 'Unknown'
       const pct = n.uptimePct
       const uptime = pct === null ? 'No data' : pct.toFixed(2) + '%'
       return [
         n.node,
-        { content: ready === undefined ? 'Unknown' : ready ? 'Ready' : 'NotReady', styles: { textColor: ready === false ? red : muted } },
-        ready === false ? 'Down\n' + uptime : uptime,
+        { content: state, styles: { textColor: state === 'NotReady' ? red : muted } },
+        state === 'NotReady' ? 'Down\n' + uptime : uptime,
         duration(n.uptimeSeconds), duration(n.downtimeSeconds), duration(n.noDataSeconds),
         ...(vm ? [n.reboots] : []),
       ]

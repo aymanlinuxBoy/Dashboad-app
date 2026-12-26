@@ -4,6 +4,26 @@
 registers the feature routers and serves the frontend. The static mount comes last
 so it cannot intercept API or WebSocket requests.
 
+[The CLI](api/__main__.py) reads the environment and creates the [process state](api/state.py).
+FastAPI starts the optional [collector](api/collector.py) on startup and signals it to
+stop on shutdown. Session checks, login, logout and collector status requests do
+not wake an idle collector. Routes and collector jobs share the same client caches.
+
+## Startup and refresh
+
+- Password verification runs in a separate worker slot. The session check runs
+  independently of blocking provider reads.
+- Each successful read activates only its matching background job. Jobs expire
+  independently after `COLLECTOR_IDLE_SECONDS` (default 900). The optional
+  `LOG_PREWARM_SECONDS` setting still warms both log streams during dashboard use.
+  Check each job's `active` field in `/api/collector` to see what is running.
+- Overview and Nodes request `/api/metrics?scope=cluster` to skip per-project
+  history. The Run:ai monitor and Projects & quotas use the full report from
+  `/api/metrics`, which honors the configured project filter. Both scopes
+  share recent cluster telemetry.
+- Only fingerprinted public assets use long-lived browser caching. HTML and
+  API responses remain `no-store`.
+
 ## Route map
 
 | Feature | Request handling | Data access and logic |

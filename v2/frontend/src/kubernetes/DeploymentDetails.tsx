@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { RefreshCw } from 'lucide-react'
 import type { Cluster } from '../api'
-import type { OpenPod } from '../snapshot'
+import type { OpenPod } from './snapshot'
 import { deploymentPods } from './deploymentPods'
 import { age, resourceKey, type Resource } from './resourceModel'
 import { useResourceList } from './resourceQueries'

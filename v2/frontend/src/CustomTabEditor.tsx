@@ -2,7 +2,7 @@ import { useId, useState, type FormEvent } from 'react'
 import { panelEnabled, useCapabilities } from './capabilities'
 import { PANELS, PANEL_IDS } from './panels'
 import type { CustomTab } from './customTabs'
-import type { SavedQuery } from './savedQueries'
+import type { SavedQuery } from './promql/savedQueries'
 
 type Props = {
   initial: CustomTab | null

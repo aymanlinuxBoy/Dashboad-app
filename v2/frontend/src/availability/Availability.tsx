@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Download } from 'lucide-react'
-import { useQueries } from '@tanstack/react-query'
-import { getJson, type Cluster } from './api'
-import { duration, nodeRingUp, summarizeCluster, type ClusterReport, type KubeSnapshot, type Report } from './availabilityData'
+import { useAvailability } from './useAvailability'
+import type { Cluster } from '../api'
+import { duration, nodeRingUp, type ClusterReport } from './availabilityData'
 
 type Tone = 'ok' | 'warning' | 'critical' | 'muted'
 type Issue = { node: string; severity: 'critical' | 'warning'; text: string }
@@ -111,6 +111,8 @@ function ClusterAvailability({ report, level }: { report: ClusterReport; level: 
               <div className="avail-node-body">
                 <h3>{n.node}</h3>
                 {down && <p className="avail-badge">Down now</p>}
+                {report.statusAt && (report.readiness.get(n.node) ?? 'Unknown') === 'Unknown' &&
+                  <p className="muted">Current readiness unknown</p>}
                 <p className="muted">Down {duration(n.downtimeSeconds)}</p>
                 <p className="muted">No data {duration(n.noDataSeconds)}</p>
                 {level === 'vm' && <p className="muted">Reboots {n.reboots}</p>}
@@ -140,21 +142,7 @@ export default function Availability({ clusters = ['downstream', 'upstream'] }: 
   const [level, setLevel] = useState('vm')
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState(false)
-  const availability = useQueries({ queries: clusters.map(cluster => ({
-    queryKey: ['availability', cluster, days, level],
-    queryFn: async () => {
-      const result = await getJson<Report | { error: string }>('/api/availability', { cluster, days, level })
-      if ('error' in result) throw new Error(result.error)
-      return result
-    },
-  })) })
-  const snapshots = useQueries({ queries: clusters.map(cluster => ({
-    queryKey: ['kubernetes', cluster],
-    queryFn: () => getJson<KubeSnapshot>('/api/kubernetes', { cluster }),
-  })) })
-  const reports = clusters.map((cluster, i) => summarizeCluster(cluster, availability[i].data,
-    snapshots[i].data, availability[i].error?.message, snapshots[i].error?.message))
-  const canExport = !availability.some(q => q.isPending) && reports.some(r => r.data)
+  const { reports, canExport } = useAvailability(clusters, days, level)
 
   async function exportPdf() {
     setExporting(true)

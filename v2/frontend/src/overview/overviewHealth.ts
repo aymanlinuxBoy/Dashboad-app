@@ -1,5 +1,5 @@
 import type { WorkloadHealth } from '../api'
-import type { Workload } from '../runaiQueries'
+import type { Workload } from '../runai/runaiQueries'
 
 type HealthInputs = {
   notReady?: { name: string }[]

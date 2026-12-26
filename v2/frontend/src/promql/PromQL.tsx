@@ -1,4 +1,4 @@
-import type { QueryResult, QuerySeries } from './api'
+import type { QueryResult, QuerySeries } from '../api'
 import type { SavedQuery, Visual } from './savedQueries'
 import { usePromQL, usePromQuery } from './usePromQL'
 

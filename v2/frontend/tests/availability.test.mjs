@@ -1,8 +1,8 @@
 // Run with node --test tests/availability.test.mjs on Node 22.18+.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { nodeRingUp, summarizeCluster } from '../src/availabilityData.ts'
-import { createAvailabilityPdf } from '../src/availabilityPdf.ts'
+import { nodeRingUp, summarizeCluster } from '../src/availability/availabilityData.ts'
+import { createAvailabilityPdf } from '../src/availability/availabilityPdf.ts'
 
 const updatedAt = '2026-12-20T12:00:00Z'
 const window = { start: '2026-12-13T12:00:00Z', end: updatedAt, days: 7 }
@@ -47,4 +47,31 @@ test('a long report paginates and still includes the unavailable cluster', () =>
   const count = pages([large])
   assert.ok(count > 1)
   assert.equal(pages([large, unavailable]), count + 1)
+})
+
+test('unknown readiness does not override observed uptime in the dashboard or PDF', () => {
+  const node = { ...emptyNode, uptimeSeconds: 3600, uptimePct: 100 }
+  const report = summarizeCluster('downstream', { ...data, nodes: [node] }, {
+    updatedAt, errors: {}, nodes: [{ name: node.node, ready: false, readyCondition: 'Unknown' }],
+  })
+  assert.equal(report.readiness.get(node.node), 'Unknown')
+  assert.equal(report.notReady.size, 0)
+  assert.equal(nodeRingUp(node, report.notReady.has(node.node)), 100)
+  const doc = createAvailabilityPdf([report], 'vm', '7', new Date(updatedAt))
+  const cells = doc.lastAutoTable.body[0].cells
+  assert.deepEqual(cells[1].text, ['Unknown'])
+  assert.deepEqual(cells[2].text, ['100.00%'])
+})
+
+test('a refresh failure invalidates previous readiness without erasing uptime samples', () => {
+  const snapshot = { updatedAt, errors: {}, nodes: [{ name: 'worker-1', ready: false }] }
+  for (const report of [
+    summarizeCluster('downstream', data, snapshot, undefined, 'Timeout'),
+    summarizeCluster('downstream', data, { ...snapshot, errors: { nodes: 'Forbidden' } }),
+  ]) {
+    assert.equal(report.statusAt, undefined)
+    assert.equal(report.readiness.size, 0)
+    assert.equal(report.notReady.size, 0)
+    assert.equal(report.data, data)
+  }
 })

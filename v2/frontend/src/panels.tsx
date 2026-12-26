@@ -1,19 +1,11 @@
-import Pods from './Pods'
-import type { OpenPod } from './snapshot'
+import type { OpenPod } from './kubernetes/snapshot'
 import { Suspense, type ReactNode } from 'react'
-import KubernetesResources from './kubernetes/KubernetesResources'
-import { Overview, Nodes } from './ClusterMetrics'
-import Logs from './Logs'
-import GpuMetrics from './GpuMetrics'
-import Storage from './Storage'
-import NodeNetwork from './NodeNetwork'
-import AlertRules from './AlertRules'
-import Availability from './Availability'
-import SystemStatus from './SystemStatus'
-import PromQL from './PromQL'
-import DataSources from './DataSources'
-import { KubectlTerminal, PodShell } from './TerminalPanels'
-import RunaiMonitor from './RunaiMonitor'
+import Overview from './overview/Overview'
+import { KubectlTerminal, PodShell } from './terminal/TerminalPanels'
+import {
+  AlertRules, Availability, DataSources, GpuMetrics, KubernetesResources, Logs, NodeNetwork,
+  Nodes, Pods, PromQL, RunaiMonitor, Storage, SystemStatus,
+} from './LazyPanels'
 
 export type PanelId = 'pods' | 'overview' | 'nodes' | 'gpu' | 'kubernetes' | 'storage' | 'availability' | 'logs' | 'status'
   | 'promql' | 'datasources' | 'availability-downstream' | 'network' | 'alert-rules' | 'terminal' | 'pod-shell' | 'runai'

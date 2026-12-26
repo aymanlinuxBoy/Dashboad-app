@@ -3,21 +3,27 @@
 ClusterPulse monitors Kubernetes clusters and Run:ai GPU workloads. The two dashboards
 share monitoring clients and deploy independently.
 
-## Where to make changes
+## Developer starting points
 
-- Start with the [React developer guide](v2/frontend/README.md) for setup, feature
-  locations and tests. See the [FastAPI route map](v2/backend/README.md) for providers
-  and environment settings, and the [Kubernetes resource guide](v2/RESOURCE_BROWSER.md)
-  for the browser and inspectors.
-- The original dashboard uses [app-v2.py](app-v2.py) to serve [index.html](index.html).
-- Both servers import [dashboard_core](dashboard_core) for Run:ai, Kubernetes, Prometheus
-  and Loki data. Keep shared provider code independent of either HTTP server and use only
-  the Python standard library there. Run `python3 -m unittest discover -s tests` from the
-  repository root and both v2 checks in the resource guide after changing shared code.
+| Change | Code and review guide |
+| --- | --- |
+| React navigation or panels | [Frontend setup and feature map](v2/frontend/README.md) |
+| API handlers, settings or background collection | [FastAPI route map](v2/backend/README.md) |
+| Kubernetes browsing, pod inspection or events | [Resource browser guide](v2/RESOURCE_BROWSER.md) |
+| Monitoring queries for both dashboards | [Shared providers](dashboard_core) use the Python standard library and have no HTTP framework dependency |
+| Original dashboard | [app-v2.py](app-v2.py) serves [index.html](index.html) |
+| Build and rollout | [Independent workflows](#cicd-github-actions) and [deployment manifests](deploy/k8s) |
+
+After [installing the development dependencies](v2/frontend/README.md#start-locally),
+run `./scripts/check.sh` from the repository root. This checks both servers, React
+lint, frontend tests and the production build. It needs local loopback access for
+API parity tests. It does not connect to the cluster or deploy anything.
 
 ## Running locally
 
-```
+### Original dashboard
+
+```sh
 python3 app-v2.py --help
 ```
 
@@ -26,9 +32,11 @@ at `http://127.0.0.1:8088`. All CLI flags have an equivalent env var (e.g. `--ku
 `KUBE_CONTEXT`, `--port` / `PORT`) — see `--help` for the full list. Setting both
 `RUNAI_CLIENT_ID` and `RUNAI_CLIENT_SECRET` skips the interactive prompts.
 
+### React dashboard
+
 The v2 server (`python3 -m api`, run from `v2/backend`) also asks for a dashboard sign-in password
 (at least 12 characters). Set `DASHBOARD_PASSWORD` (and optionally `DASHBOARD_USER`, default `admin`)
-to skip the prompt; in a container it is required, because there is no terminal to ask on.
+to skip the prompt. A container without a terminal requires the password setting.
 
 To run the React dashboard locally with your kubeconfig and no Run:ai credentials,
 use the following commands after installing the v2 dependencies. The dashboard still
@@ -43,7 +51,7 @@ Open [the local preview](http://127.0.0.1:8093). This mode skips Run:ai queries 
 background jobs. Kubernetes supplies node readiness, CPU and memory usage, pod counts,
 and allocatable GPUs. Restart without `--no-runai` to enable Run:ai inventory and quotas.
 
-## Running in Docker
+## Running the original dashboard in Docker
 
 ```
 docker build -t runai-dashboard .
@@ -55,9 +63,9 @@ docker run --rm -p 8088:8088 \
 Without a mounted kubeconfig, the Run:ai panels work normally and the Kubernetes/Loki/storage
 panels report their existing `errors` sections (same as running locally without kubectl access).
 
-## Deploying to Kubernetes
+## Deploying the original dashboard to Kubernetes
 
-The dashboard is designed to run as a Deployment **inside the downstream (Run:ai/GPU) cluster**,
+The original dashboard is designed to run as a Deployment **inside the downstream (Run:ai/GPU) cluster**,
 reached via `kubectl port-forward` (there's no auth layer in front of it, so it isn't meant to be
 exposed on a public Ingress). It needs read access to two clusters:
 
@@ -101,9 +109,12 @@ Pull requests and manual runs on other branches do not publish images or deploy.
 The workflows call [ci-cd.yml](.github/workflows/ci-cd.yml) to build one image tagged
 `<UTC date>-<short commit>`. The deploy job runs a server-side dry run, applies the selected
 ConfigMap, Service, Ingress and Deployment in the `runai-dashboard` namespace, then waits for that
-Deployment. Only `dashboard-v2` applies the `dashboard-v2-data` volume claim. Its first release
-with these workflows switches its config mount to `dashboard-v2-config` and leaves
-`dashboard-config` in place for the original dashboard.
+Deployment. Only `dashboard-v2` applies the `dashboard-v2-data` volume claim.
+
+When a rollout times out, compare the image and readiness of each pod in the
+workflow's **Show deployment** step. The previous replica can remain ready while
+the replacement is pending. Check scheduling events and available capacity before
+restarting a serving pod.
 
 Both workflows use the `production` environment and the existing repository secrets
 `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, and `K8S_KUBECONFIG` (plain or base64 kubeconfig for

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { nodeInventory, readiness } from '../src/nodeInventory.ts'
+import { nodeInventory, readiness } from '../src/nodes/nodeInventory.ts'
 
 const node = { name: 'worker', ready: true, cpuPct: 0, memPct: 58, pods: 0, maxPods: 110, gpus: 1, gpuProduct: 'Tesla-K80' }
 

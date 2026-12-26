@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Activity, Box, ScrollText, Search } from 'lucide-react'
-import type { Cluster } from './api'
+import type { Cluster } from '../api'
 
 import { useSnapshot, type OpenPod } from './snapshot'
 

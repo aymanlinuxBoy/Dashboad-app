@@ -3,8 +3,8 @@
 Each job calls the same client method a page request calls, so the result lands in the same cache
 and the next page load is served from it. Rules:
 
-- Jobs run only while someone has used the dashboard recently (idle_seconds). If nobody is looking,
-  no cluster or Loki calls are made.
+- Each cache is kept warm only after someone has requested that data recently. Explicitly
+  configured Loki prewarming follows overall dashboard activity.
 - Each job has its own thread, so a slow query (such as cold Loki logs) does not delay the others.
 - A failed run is recorded by exception type only. Messages are not stored, because they can
   contain paths or command output.
@@ -26,6 +26,21 @@ class Job:
     last_run: Optional[float] = None    # monotonic clock, used for scheduling
     last_ok_at: Optional[float] = None  # wall clock, shown in the status
     last_error: Optional[str] = None    # exception type name only
+    last_requested: Optional[float] = None
+
+
+def requested_job(path, params):
+    """Match the cache key populated by a successful dashboard request."""
+    if path == '/api/metrics' and params.get('scope') == 'cluster':
+        return 'runai-cluster-metrics'
+    if path in ('/api/metrics', '/api/workloads'):
+        return 'runai-' + path.rsplit('/', 1)[1]
+    view = params.get('cluster') or 'downstream'
+    if path == '/api/availability' and params.get('days') == '30':
+        return view + '-availability-' + (params.get('level') or 'vm')
+    suffix = {'/api/kubernetes': 'snapshot', '/api/workloads-health': 'workloads-health',
+              '/api/storage': 'storage', '/api/namespaces': 'namespaces'}.get(path)
+    return view + '-' + suffix if suffix else None
 
 
 class Collector:
@@ -38,15 +53,23 @@ class Collector:
         self._lock = threading.Lock()
         self._stop = threading.Event()
 
-    def note_request(self):
+    def note_request(self, path='', params=None):
+        requested = requested_job(path, params or {})
         with self._lock:
-            self._last_request = self._clock()
+            now = self._last_request = self._clock()
+            for job in self.jobs:
+                if job.name == requested or job.name.endswith('-logs'):
+                    job.last_requested = now
 
     def active(self, now=None):
         now = self._clock() if now is None else now
         with self._lock:
             last = self._last_request
         return last is not None and now - last < self.idle_seconds
+
+    def job_active(self, job, now):
+        with self._lock:
+            return job.last_requested is not None and now - job.last_requested < self.idle_seconds
 
     def run_job(self, job):
         job.last_run = self._clock()
@@ -64,7 +87,7 @@ class Collector:
         while not self._stop.is_set():
             now = self._clock()
             due = job.last_run is None or now - job.last_run >= job.interval
-            if due and self.active(now):
+            if due and self.job_active(job, now):
                 self.run_job(job)
             self._stop.wait(1.0)
 
@@ -81,6 +104,7 @@ class Collector:
             'active': self.active(),
             'jobs': [{
                 'name': j.name,
+                'active': self.job_active(j, self._clock()),
                 'intervalSeconds': j.interval,
                 'lastOkAt': j.last_ok_at,
                 'lastError': j.last_error,
@@ -105,6 +129,7 @@ def build_jobs(state, log_prewarm_seconds=0.0):
     jobs = []
     providers = state.providers
     if providers.metrics is not None:
+        jobs.append(Job('runai-cluster-metrics', 25, lambda: providers.metrics.metrics(set())))
         jobs.append(Job('runai-metrics', 25, lambda: providers.metrics.metrics(state.projects)))
     if providers.workloads is not None:
         jobs.append(Job('runai-workloads', 25, lambda: providers.workloads.workloads(state.projects)))

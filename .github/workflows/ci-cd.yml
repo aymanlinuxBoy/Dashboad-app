@@ -133,7 +133,11 @@ jobs:
 
       - name: Show deployment
         if: always() && steps.kubeconfig.outcome == 'success'
-        run: kubectl -n "$K8S_NAMESPACE" get deployment "$DASHBOARD" -o wide
+        run: |
+          kubectl -n "$K8S_NAMESPACE" get deployment "$DASHBOARD" -o wide
+          # A ready replica may still be running the previous image during a rollout.
+          kubectl -n "$K8S_NAMESPACE" get pods -l "app=$DASHBOARD" \
+            -o 'custom-columns=NAME:.metadata.name,IMAGE:.spec.containers[0].image,READY:.status.containerStatuses[0].ready,PHASE:.status.phase,NODE:.spec.nodeName'
 
       - name: Remove kubeconfig
         if: always()

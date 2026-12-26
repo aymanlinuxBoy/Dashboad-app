@@ -16,6 +16,25 @@ from tests.test_api_datasources import HOST, make_state
 
 
 class Monitoring(unittest.TestCase):
+    def test_overview_skips_project_history_and_shares_cluster_telemetry(self):
+        api = Runai('client', 'secret')
+        api._paged = Mock(return_value=[{'id': 1, 'name': 'training'}, {'id': 2, 'name': 'other'}])
+        api._get = Mock(return_value={'measurements': []})
+        base = {'sections': {'nodes': {'TOTAL_GPUS': 4}, 'projectQuota': {}}, 'errors': {}, 'window': {}}
+        state = make_state()
+        state.api, state.projects = api, {'training'}
+        client = TestClient(create_app(state), headers={'host': HOST})
+        with patch.object(BaseRunai, '_metrics_now', return_value=base) as collect:
+            overview = client.get('/api/metrics?scope=cluster').json()
+            self.assertEqual(overview['sections']['nodes']['TOTAL_GPUS'], 4)
+            api._get.assert_not_called()
+            full = client.get('/api/metrics').json()
+            self.assertEqual(list(full['sections']['projectQuota']), ['training'])
+            api._get.assert_called_once()
+            collect.assert_called_once_with(set())
+            self.assertEqual(client.get('/api/metrics?scope=cluster').json(), overview)
+            self.assertEqual(client.get('/api/metrics?scope=unknown').status_code, 400)
+
     def test_microcores(self):
         self.assertAlmostEqual(qty('1198125u'), 1.198125)
         self.assertAlmostEqual(qty('2m'), .002)

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import type { Terminal as XTerm } from '@xterm/xterm'
 import type { FitAddon } from '@xterm/addon-fit'
-import type { Cluster } from './api'
+import type { Cluster } from '../api'
 
 // The terminal session lives here, outside any React component, so it survives tab switches.
 // The Terminal tab only attaches the terminal's screen to the page when it is shown and detaches it

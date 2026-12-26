@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { sendJson } from './api'
+import { sendJson } from '../api'
 
 type Preview = { alert: string; expr: string; for: string; severity: string; summary: string }
 

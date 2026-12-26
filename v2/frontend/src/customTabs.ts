@@ -1,5 +1,5 @@
 import { isPanelId } from './panels'
-import { isQueryId } from './savedQueries'
+import { isQueryId } from './promql/savedQueries'
 
 // A tab a user made. Saved in this browser only, so it does not change what other people see.
 // Each entry in panels is a built-in panel id, or the id of a saved query ('q-...').

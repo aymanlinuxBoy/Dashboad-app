@@ -13,6 +13,7 @@ class Runai(BaseRunai):
         self.kube = kube
         super().__init__(*args, **kwargs)
         self._project_list = TTLCache(max_entries=1)
+        self._cluster_reports = TTLCache(max_entries=1)
 
     def _paged(self, path, key, limit=100, max_pages=20):
         fetch = super()._paged
@@ -23,10 +24,13 @@ class Runai(BaseRunai):
                                                  lambda: fetch(path, key, limit, max_pages))
 
     def _metrics_now(self, projects):
-        # Reuse cluster-wide sections, but skip the legacy project metric requests.
-        report = super()._metrics_now(set())
-        if 'projectQuota' in report['errors']:
-            return report
+        # Overview and the full report can overlap. Share the expensive telemetry reads
+        # without publishing project data into the cluster-only response.
+        collect = super()._metrics_now
+        cluster = self._cluster_reports.get_or_compute('cluster', 25, lambda: collect(set()))
+        if projects == set() or 'projectQuota' in cluster['errors']:
+            return cluster
+        report = {**cluster, 'sections': dict(cluster['sections']), 'errors': dict(cluster['errors'])}
         rows = report['sections']['projectQuota'] = {}
         missing = {}
         available = {p['name']: p for p in self._paged('/api/v1/org-unit/projects', 'projects') if p.get('name')}

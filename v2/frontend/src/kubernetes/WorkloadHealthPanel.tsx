@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useWorkloadHealth } from './useWorkloadHealth'
 import { type Cluster, type Severity, type WhWorkload } from '../api'
 
-import type { OpenPod } from '../snapshot'
+import type { OpenPod } from './snapshot'
 
 type StatusKey = 'down' | 'critical' | 'warn'
 

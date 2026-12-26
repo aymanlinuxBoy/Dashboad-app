@@ -1,19 +1,20 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { getJson, postJson, SIGNED_OUT_EVENT, type Cluster } from './api'
+import { getJson, sendJson, SIGNED_OUT_EVENT, type Cluster } from './api'
 import Login from './Login'
+import { Logs } from './LazyPanels'
 import { CapabilityContext, capabilities, panelEnabled, useCapabilities, type ProviderFlags } from './capabilities'
-import { closeTerminalSession } from './terminalSession'
-import Logs from './Logs'
-import CustomTabEditor from './CustomTabEditor'
+import { closeTerminalSession } from './terminal/terminalSession'
 import { PANELS, isPanelId } from './panels'
-import { SavedQueryPanel } from './PromQL'
-import { useSavedQueries } from './savedQueries'
+import { useSavedQueries } from './promql/savedQueries'
 import { loadCustomTabs, newTabId, saveCustomTabs, type CustomTab } from './customTabs'
 
-import type { PodView } from './snapshot'
+import type { PodView } from './kubernetes/snapshot'
 import { X } from 'lucide-react'
 import { Workspace } from './Workspace'
+
+const CustomTabEditor = lazy(() => import('./CustomTabEditor'))
+const SavedQueryPanel = lazy(() => import('./promql/PromQL').then(module => ({ default: module.SavedQueryPanel })))
 
 type Pod = { cluster: Cluster; namespace: string; pod: string; view: PodView; uid?: string }
 
@@ -26,7 +27,7 @@ function PodDialog({ pod, close }: { pod: Pod; close: () => void }) {
   }, [])
   return <dialog ref={ref} className="pi-dialog" aria-label="Pod details" onCancel={close}>
     <header><h2>Pod details</h2><button className="icon" aria-label="Close pod details" onClick={close}><X size={18}/></button></header>
-    <Logs initialPod={pod}/>
+    <Suspense fallback={<p role="status">Loading pod details…</p>}><Logs initialPod={pod}/></Suspense>
   </dialog>
 }
 
@@ -93,7 +94,9 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
           {!current.panels.some(id => panelEnabled(id, available)) &&
             <p className="muted">These panels are disabled in this environment. Your layout is saved.</p>}
           {current.panels.filter(id => panelEnabled(id, available)).map(id => {
-            if (isPanelId(id)) return <div key={id} className="custom-panel">{PANELS[id].render(openPod)}</div>
+            if (isPanelId(id)) return <div key={id} className="custom-panel">
+              <Suspense fallback={<p role="status">Loading {PANELS[id].label}…</p>}>{PANELS[id].render(openPod)}</Suspense>
+            </div>
             // A saved query that was deleted is skipped, so the rest of the tab still shows.
             const query = queries.find(q => q.id === id)
             return query ? <div key={id} className="custom-panel"><SavedQueryPanel query={query} /></div> : null
@@ -141,7 +144,7 @@ export default function App() {
   }, [])
 
   async function signOut() {
-    await postJson('/api/logout', {}).catch(() => undefined)
+    await sendJson('POST', '/api/logout', {}).catch(() => undefined)
     setUser(null)
     setState('out')
   }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Activity, Boxes, Layers } from 'lucide-react'
 import type { Cluster, WhWorkload } from '../api'
-import type { OpenPod } from '../snapshot'
+import type { OpenPod } from './snapshot'
 import type { ResourceTarget } from './resourceModel'
 import ResourceBrowser from './ResourceBrowser'
 import WorkloadHealthPanel from './WorkloadHealthPanel'

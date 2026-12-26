@@ -1,5 +1,6 @@
+import { MetricsSection } from '../shared/MetricsTable'
 import { useQuery } from '@tanstack/react-query'
-import { getJson, type Cluster } from './api'
+import { getJson, type Cluster } from '../api'
 
 type DiskHealthReport = {
   generatedAt: string
@@ -12,26 +13,7 @@ type DiskHealthReport = {
   errors: Record<string, string>
 }
 
-const text = (value: number | string | null) => value ?? '—'
 const pct = (value: number | null) => value == null ? '—' : value + '%'
-
-function Table({ title, headers, rows, empty }: {
-  title: string
-  headers: string[]
-  rows: { key: string; cells: (number | string | null)[] }[]
-  empty: string
-}) {
-  return <section>
-    <h3>{title}</h3>
-    {rows.length === 0 ? <p>{empty}</p> :
-      <div className="table-wrap"><table aria-label={title}>
-        <thead><tr>{headers.map(h => <th key={h} scope="col">{h}</th>)}</tr></thead>
-        <tbody>{rows.map(row => <tr key={row.key}>
-          {row.cells.map((cell, i) => <td key={headers[i]}>{text(cell)}</td>)}
-        </tr>)}</tbody>
-      </table></div>}
-  </section>
-}
 
 export default function DiskHealth({ cluster }: { cluster: Cluster }) {
   const query = useQuery({
@@ -49,19 +31,19 @@ export default function DiskHealth({ cluster }: { cluster: Cluster }) {
       {Object.entries(query.data.errors).map(([source, message]) =>
         <p role="status" key={source}>{source}: {message}</p>)}
 
-      <Table title="Filesystem space and inodes"
+      <MetricsSection title="Filesystem space and inodes"
         headers={['Node', 'Mount', 'Type', 'Space used', 'Free (GiB)', 'Size (GiB)', 'Inodes used']}
         empty="No real filesystems reported."
         rows={query.data.filesystems.map(f => ({ key: f.node + '/' + f.mount, cells: [f.node, f.mount, f.fstype,
           pct(f.usedPct), f.freeGiB, f.sizeGiB, pct(f.inodesUsedPct)] }))} />
 
-      <Table title="Disk latency and queue depth"
+      <MetricsSection title="Disk latency and queue depth"
         headers={['Node', 'Device', 'Read latency (ms)', 'Write latency (ms)', 'Queue depth', 'I/O in flight']}
         empty="No disks reported."
         rows={query.data.devices.map(d => ({ key: d.node + '/' + d.device, cells: [d.node, d.device,
           d.readLatencyMs, d.writeLatencyMs, d.queueDepth, d.ioInFlight] }))} />
 
-      <Table title="CPU iowait" headers={['Node', 'iowait (% of CPU time)']}
+      <MetricsSection title="CPU iowait" headers={['Node', 'iowait (% of CPU time)']}
         empty="No CPU iowait reported."
         rows={query.data.cpuIowait.map(c => ({ key: c.node, cells: [c.node, pct(c.iowaitPct)] }))} />
 

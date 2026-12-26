@@ -1,7 +1,15 @@
-import { useCapabilities } from './capabilities'
+import { useCapabilities } from '../capabilities'
 import { useQuery } from '@tanstack/react-query'
-import { getJson } from './api'
-import type { ProjectQuota, Series } from './OverviewCharts'
+import { getJson } from '../api'
+
+export type Series = { t?: string | number; v: number | null }[]
+export type ProjectQuota = {
+  GPU_QUOTA?: Series
+  GPU_ALLOCATION?: Series
+  current?: { GPU_QUOTA?: number; GPU_ALLOCATION?: number }
+  department?: string | null
+  error?: string
+}
 
 type Value = number | null
 
@@ -22,9 +30,13 @@ export type Metrics = {
 }
 export type Workload = { id: string; name: string; projectName: string; phase: string; gpuRequested: Value; runningSeconds: Value; pendingSeconds: Value }
 
-export function useMetrics() {
-  const enabled = useCapabilities().runai
-  return useQuery({ queryKey: ['metrics'], queryFn: () => getJson<Metrics>('/api/metrics'), enabled, staleTime: 25_000 })
+export function useMetrics(scope: 'cluster' | 'all' = 'cluster', requested = true) {
+  const enabled = useCapabilities().runai && requested
+  return useQuery({
+    queryKey: ['metrics', scope],
+    queryFn: () => getJson<Metrics>('/api/metrics', { scope }),
+    enabled, staleTime: 25_000,
+  })
 }
 
 export function useWorkloads() {

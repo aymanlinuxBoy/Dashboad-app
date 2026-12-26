@@ -1,9 +1,9 @@
+import { useNamespaces } from '../kubernetes/useNamespaces'
 import { useEffect, useRef, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Terminal as XTerm } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { getJson, type Cluster, type NamespaceResponse } from './api'
+import type { Cluster } from '../api'
 
 type Status = 'idle' | 'connecting' | 'open' | 'closed'
 type Session = { ws: WebSocket; term: XTerm; observer: ResizeObserver }
@@ -20,8 +20,7 @@ export default function PodShell() {
   const hostRef = useRef<HTMLDivElement>(null)
   const sessionRef = useRef<Session | null>(null)
 
-  const namespaces = useQuery({ queryKey: ['namespaces', cluster],
-    queryFn: () => getJson<NamespaceResponse>('/api/namespaces', { cluster }) })
+  const namespaces = useNamespaces(cluster)
 
   function teardown() {
     const session = sessionRef.current

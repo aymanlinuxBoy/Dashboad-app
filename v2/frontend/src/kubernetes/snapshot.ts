@@ -1,5 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
-import { getJson, type Cluster } from './api'
+import { queryOptions, useQuery } from '@tanstack/react-query'
+import { getJson, type Cluster } from '../api'
 
 export type PodView = 'details' | 'metrics' | 'spec' | 'environment' | 'logs' | 'events'
 export type OpenPod = (namespace: string, pod: string, cluster?: Cluster, view?: PodView, uid?: string) => void
@@ -15,10 +15,14 @@ export type Snapshot = {
   allPods: PodInfo[]
 }
 
-export function useSnapshot(cluster: Cluster) {
-  return useQuery({
+export function snapshotOptions(cluster: Cluster) {
+  return queryOptions({
     queryKey: ['kubernetes', cluster],
     queryFn: () => getJson<Snapshot>('/api/kubernetes', { cluster }),
     staleTime: 20_000,
   })
+}
+
+export function useSnapshot(cluster: Cluster) {
+  return useQuery(snapshotOptions(cluster))
 }

@@ -19,31 +19,28 @@ export class ApiError extends Error {
   }
 }
 
-export async function getJson<T>(path: string, params: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
-  const query = new URLSearchParams(params).toString()
-  const response = await fetch(query ? `${path}?${query}` : path, { signal })
+async function requestJson<T>(path: string, options: RequestInit): Promise<T> {
+  const response = await fetch(path, options)
   announceIfSignedOut(response)
-  const body = await response.json().catch(() => null)
   if (!response.ok) {
-    const message = body && typeof body.error === 'string' ? body.error : `Request failed (${response.status})`
+    const body = await response.json().catch(() => null)
+    const message = typeof body?.error === 'string' ? body.error : `Request failed (${response.status})`
     throw new ApiError(message, response.status)
   }
-  return body as T
+  return response.json()
 }
 
-export async function postJson<T>(path: string, payload: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
+export function getJson<T>(path: string, params: Record<string, string> = {}, signal?: AbortSignal) {
+  const query = new URLSearchParams(params).toString()
+  return requestJson<T>(query ? `${path}?${query}` : path, { signal })
+}
+
+export function sendJson<T>(method: 'POST' | 'DELETE', path: string, body?: unknown) {
+  return requestJson<T>(path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
   })
-  announceIfSignedOut(response)
-  const body = await response.json().catch(() => null)
-  if (!response.ok) {
-    const message = body && typeof body.error === 'string' ? body.error : `Request failed (${response.status})`
-    throw new ApiError(message, response.status)
-  }
-  return body as T
 }
 
 // Shape of GET /api/namespaces, copied from the backend response (checked against a live call).
@@ -99,6 +96,7 @@ export type WorkloadHealth = {
 // Shape of GET /api/collector, the background collector's status.
 export type CollectorJob = {
   name: string
+  active?: boolean
   intervalSeconds: number
   lastOkAt: number | null  // seconds since the epoch (Unix time)
   lastError: string | null // exception type only
@@ -109,21 +107,6 @@ export type CollectorStatus = {
   idleSeconds?: number
   active?: boolean
   jobs?: CollectorJob[]
-}
-
-// Write requests (POST, DELETE). Errors use the same {"error": "..."} shape as getJson.
-export async function sendJson<T>(method: 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
-  const response = await fetch(path, {
-    method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  const data = await response.json().catch(() => null)
-  if (!response.ok) {
-    const message = data && typeof data.error === 'string' ? data.error : `Request failed (${response.status})`
-    throw new ApiError(message, response.status)
-  }
-  return data as T
 }
 
 // Data sources added in the UI. The URL is shown as entered; credentials are refused by the backend.

@@ -26,3 +26,12 @@ class Providers:
     workloads: Optional[Workloads] = None
     metrics: Optional[ClusterMetrics] = None
     availability: Mapping[str, Availability] = field(default_factory=dict)
+
+    def session_flags(self) -> dict[str, bool]:
+        """Omit enabled providers for compatibility with existing dashboard clients."""
+        enabled = {
+            'runaiEnabled': self.metrics is not None or self.workloads is not None,
+            'gpuEnabled': self.gpu is not None,
+            'availabilityEnabled': bool(self.availability),
+        }
+        return {key: False for key, active in enabled.items() if not active}

@@ -6,6 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -109,6 +110,32 @@ class Activity(unittest.TestCase):
         clock.now += 2
         self.assertFalse(collector.active())
 
+    def test_overview_warms_only_its_own_caches_and_jobs_expire_individually(self):
+        clock = FakeClock()
+        state = make_state()
+        state.collector = Collector(build_jobs(state), idle_seconds=60, clock=clock)
+        client = TestClient(create_app(state), headers={'host': HOST})
+
+        def active():
+            return {j['name'] for j in client.get('/api/collector').json()['jobs'] if j['active']}
+
+        for path in ('metrics?scope=cluster', 'workloads', 'kubernetes', 'workloads-health'):
+            self.assertEqual(client.get('/api/' + path).status_code, 200)
+        self.assertEqual(active(), {'runai-cluster-metrics', 'runai-workloads',
+                                    'downstream-snapshot', 'downstream-workloads-health'})
+        clock.now += 45
+        client.get('/api/availability?cluster=upstream&days=30&level=kubernetes')
+        client.get('/api/availability?days=7')
+        client.get('/api/storage?cluster=invalid')
+        clock.now += 20
+        self.assertEqual(active(), {'upstream-availability-kubernetes'})
+
+    def test_explicit_log_prewarming_still_follows_activity(self):
+        collector = Collector(build_jobs(make_state(), 15))
+        collector.note_request('/api/kubernetes')
+        self.assertEqual({j['name'] for j in collector.status()['jobs'] if j['active']},
+                         {'downstream-snapshot', 'upstream-logs', 'downstream-logs'})
+
 
 class JobRuns(unittest.TestCase):
     def test_success_records_time_and_clears_error(self):
@@ -175,7 +202,7 @@ class JobList(unittest.TestCase):
 
     def test_no_runai_skips_only_runai_jobs(self):
         state = make_state()
-        expected = {job.name for job in build_jobs(state)} - {'runai-metrics', 'runai-workloads'}
+        expected = {job.name for job in build_jobs(state)} - {'runai-cluster-metrics', 'runai-metrics', 'runai-workloads'}
         state.api = None
         self.assertEqual({job.name for job in build_jobs(state)}, expected)
         response = TestClient(create_app(state)).get('/api/kubernetes', headers={'host': HOST})
@@ -196,6 +223,21 @@ class PrewarmedLogs(unittest.TestCase):
 
 
 class Routes(unittest.TestCase):
+    def test_collector_belongs_to_app_lifetime(self):
+        state = make_state()
+        state.collector = Mock(spec=Collector)
+        app = create_app(state)
+        state.collector.start.assert_not_called()
+        with TestClient(app, headers={'host': HOST}) as client:
+            state.collector.start.assert_called_once_with()
+            self.assertEqual(client.get('/api/session').status_code, 200)
+            state.collector.note_request.assert_not_called()
+            self.assertEqual(client.get('/api/gpu').status_code, 200)
+            state.collector.note_request.assert_called_once_with('/api/gpu', {})
+            state.collector.stop.assert_not_called()
+        state.collector.stop.assert_called_once_with()
+
+
     def test_page_request_marks_the_collector_active(self):
         state = make_state()
         state.collector = Collector([], idle_seconds=900)

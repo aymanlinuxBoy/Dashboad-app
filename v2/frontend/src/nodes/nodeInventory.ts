@@ -1,6 +1,6 @@
-import type { NodeInfo, Snapshot } from './snapshot'
+import type { NodeInfo, Snapshot } from '../kubernetes/snapshot'
 
-export function readiness(node: NodeInfo) {
+export function readiness(node: Pick<NodeInfo, 'readyCondition' | 'ready'>) {
   // Older snapshots only report the Ready boolean.
   const condition = node.readyCondition ?? (node.ready ? 'True' : 'False')
   return condition === 'True' ? 'Ready' : condition === 'False' ? 'NotReady' : 'Unknown'

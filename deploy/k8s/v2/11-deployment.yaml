@@ -64,7 +64,8 @@ spec:
               cpu: 50m
               memory: 192Mi
             limits:
-              cpu: 500m
+              # Allow short sign-in and inventory bursts without increasing the scheduling request.
+              cpu: "1"
               memory: 768Mi
           # httpHeaders sets an explicit Host so the probe passes the Host-header check (the kubelet
           # otherwise sends the pod IP, which is never in ALLOWED_HOSTS).

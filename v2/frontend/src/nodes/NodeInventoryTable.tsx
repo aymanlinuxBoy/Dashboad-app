@@ -1,7 +1,7 @@
 import { Server } from 'lucide-react'
-import { Usage } from './OverviewCharts'
+import { Usage } from '../overview/OverviewCharts'
 import { nodeInventory } from './nodeInventory'
-import type { useSnapshot } from './snapshot'
+import type { useSnapshot } from '../kubernetes/snapshot'
 
 export default function NodeInventory({ snapshot, onAlert }: {
   snapshot: ReturnType<typeof useSnapshot>

@@ -1,7 +1,7 @@
 import { useState, type ReactNode, type Ref } from 'react'
 import { Box, Cpu, Folder, Layers3, Search } from 'lucide-react'
-import { ProjectValue } from '../OverviewCharts'
-import { readiness } from '../nodeInventory'
+import { ProjectValue } from './OverviewCharts'
+import { readiness } from '../nodes/nodeInventory'
 import type { Inventory, View } from './clusterInventory'
 import './OverviewInventory.css'
 
@@ -19,6 +19,7 @@ type Props = {
   select: (next: Selection) => void
   onPod: (namespace: string, name: string) => void
   runai: boolean
+  quotaLoaded: boolean
   showGpu: boolean
   loading: Record<View, boolean>
 }
@@ -120,7 +121,8 @@ export default function OverviewInventory(props: Props & { ref: Ref<HTMLElement>
       {visible.map(view => {
         const { icon: Icon, title } = views[view]
         return <button type="button" aria-pressed={selection.view === view} key={view}
-          onClick={() => select({ view })}><Icon size={16}/>{title}<span>{data[view]?.length ?? '—'}</span></button>
+          onClick={() => select({ view })}><Icon size={16}/>{title}
+          {view !== 'projects' || props.quotaLoaded ? <span>{data[view]?.length ?? '—'}</span> : null}</button>
       })}
     </div>
     <InventoryList key={JSON.stringify(selection)} {...props}/>

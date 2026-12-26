@@ -14,12 +14,15 @@ def runai_router(state: State) -> APIRouter:
     providers = state.providers
 
     @router.get('/metrics')
-    def metrics():
+    def metrics(scope: str = 'all'):
         provider = providers.metrics
         if provider is None:
             return error_response(503, 'Run:ai is disabled for this dashboard.')
+        if scope not in ('all', 'cluster'):
+            return error_response(400, 'Unknown metrics scope.')
         try:
-            return json_response(200, provider.metrics(state.projects))
+            # An empty selection preserves cluster telemetry and skips all project histories.
+            return json_response(200, provider.metrics(set() if scope == 'cluster' else state.projects))
         except Exception:
             return error_response(502, 'Metrics unavailable. Check Run:ai connectivity and permissions.')
 

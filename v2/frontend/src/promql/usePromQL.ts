@@ -1,6 +1,7 @@
+import { useDataSources } from './useDataSources'
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { getJson, sendJson, type DataSource, type QueryResult } from './api'
+import { sendJson, type QueryResult } from '../api'
 import { MAX_SAVED, newQueryId, saveSavedQueries, useSavedQueries, type SavedQuery, type Visual } from './savedQueries'
 
 // Step in seconds for a window, so each chart has a few hundred points at most.
@@ -26,10 +27,7 @@ export function usePromQuery(input: QueryInput | null) {
 }
 
 export function usePromQL() {
-  const sources = useQuery({
-    queryKey: ['datasources'],
-    queryFn: () => getJson<{ sources: DataSource[] }>('/api/datasources'),
-  })
+  const sources = useDataSources()
   const [sourceId, setSourceId] = useState('')
   const [expr, setExpr] = useState('up')
   const [minutes, setMinutes] = useState(60)

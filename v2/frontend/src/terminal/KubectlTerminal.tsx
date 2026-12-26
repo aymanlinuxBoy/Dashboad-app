@@ -1,9 +1,9 @@
+import { useNamespaces } from '../kubernetes/useNamespaces'
 import { useEffect, useRef } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
-import { getJson, type Cluster, type NamespaceResponse } from './api'
+import type { Cluster } from '../api'
 import {
   attachTerminal, chooseTarget, clearTerminal, connectTerminal, disconnectTerminal, useTerminalSnapshot,
 } from './terminalSession'
@@ -15,8 +15,7 @@ export default function KubectlTerminal() {
   const state = useTerminalSnapshot()
   const hostRef = useRef<HTMLDivElement>(null)
 
-  const namespaces = useQuery({ queryKey: ['namespaces', state.cluster],
-    queryFn: () => getJson<NamespaceResponse>('/api/namespaces', { cluster: state.cluster }) })
+  const namespaces = useNamespaces(state.cluster)
 
   // Coming back to the tab: put the existing screen back on the page.
   useEffect(() => { if (hostRef.current) return attachTerminal(hostRef.current) }, [])

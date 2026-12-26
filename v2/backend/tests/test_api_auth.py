@@ -1,13 +1,19 @@
 """Tests for dashboard sign-in. No cluster needed.
 Run from the repository root:  python3 -m unittest discover -s tests -v
 """
+import asyncio
+import os
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from types import SimpleNamespace
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from anyio import to_thread  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from starlette.websockets import WebSocketDisconnect  # noqa: E402
 
@@ -182,6 +188,31 @@ class Routes(unittest.TestCase):
         with self.assertRaises(WebSocketDisconnect):
             with self.client.websocket_connect(url, headers={'origin': ORIGIN, 'host': HOST}):
                 pass
+
+
+class Startup(unittest.IsolatedAsyncioTestCase):
+    async def test_busy_default_worker_pool_does_not_block_login_or_session(self):
+        app = make_client().app
+        limiter = to_thread.current_default_thread_limiter()
+        limiter.total_tokens = 1
+        async with limiter, AsyncClient(transport=ASGITransport(app=app), base_url=ORIGIN) as client:
+            login = client.post('/api/login', json={'username': USER, 'password': PASSWORD})
+            self.assertEqual((await asyncio.wait_for(login, 3)).status_code, 200)
+            session = await asyncio.wait_for(client.get('/api/session'), 3)
+            self.assertTrue(session.json()['authenticated'])
+
+    async def test_compressed_assets_are_cacheable_but_session_and_html_are_private(self):
+        with tempfile.TemporaryDirectory() as dist, patch.dict(os.environ, {'FRONTEND_DIST': dist}):
+            assets = Path(dist) / 'assets'
+            assets.mkdir()
+            (assets / 'index-abcdefgh.js').write_text('x' * 4096)
+            (Path(dist) / 'index.html').write_text('index')
+            async with AsyncClient(transport=ASGITransport(app=make_client().app), base_url=ORIGIN) as client:
+                asset = await client.get('/assets/index-abcdefgh.js', headers={'Accept-Encoding': 'gzip'})
+                self.assertEqual(asset.headers['content-encoding'], 'gzip')
+                self.assertIn('immutable', asset.headers['cache-control'])
+                for path in ('/', '/api/session', '/assets/missing.js'):
+                    self.assertEqual((await client.get(path)).headers['cache-control'], 'no-store')
 
 
 class AuthDisabled(unittest.TestCase):
