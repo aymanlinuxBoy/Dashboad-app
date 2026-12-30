@@ -4,7 +4,7 @@ import { getJson, sendJson, SIGNED_OUT_EVENT, type Cluster } from './api'
 import Login from './Login'
 import { Logs } from './LazyPanels'
 import { CapabilityContext, capabilities, panelEnabled, useCapabilities, type ProviderFlags } from './capabilities'
-import { closeTerminalSession } from './terminal/terminalSession'
+import { chooseTarget, closeTerminalSession } from './terminal/terminalSession'
 import { PANELS, isPanelId } from './panels'
 import { useSavedQueries } from './promql/savedQueries'
 import { loadCustomTabs, newTabId, saveCustomTabs, type CustomTab } from './customTabs'
@@ -40,12 +40,23 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
   const savedQueries = useSavedQueries()
   const queries = savedQueries.data ?? []
 
-  // The Terminal session outlives tab switches. It ends when the dashboard goes away (sign-out).
-  useEffect(() => () => closeTerminalSession(), [])
+  useEffect(() => {
+    chooseTarget(available.cluster, '')
+    return closeTerminalSession
+  }, [available.cluster])
+
+  function switchCluster(id: Cluster) {
+    if (!available.clusters.includes(id) || id === available.cluster) return
+    closeTerminalSession()
+    chooseTarget(id, '')
+    setPod(null)
+    setEditing(null)
+    available.selectCluster?.(id)
+  }
 
   const current = customTabs.find(t => t.id === tab) ?? null
 
-  function openPod(namespace: string, name: string, cluster: Cluster = 'downstream', view: PodView = 'details', uid?: string) {
+  function openPod(namespace: string, name: string, cluster: Cluster = available.cluster, view: PodView = 'details', uid?: string) {
     setPod({ cluster, namespace, pod: name, view, uid })
     setEditing(null)
   }
@@ -76,8 +87,9 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
 
   const editingTab = editing && editing !== 'new' ? customTabs.find(t => t.id === editing) ?? null : null
 
+  const activeTab = panelEnabled(tab, available) ? tab : 'overview'
   return (
-    <Workspace tab={tab} user={user} tabs={customTabs} editing={editing} onSelect={selectTab}
+    <Workspace tab={activeTab} onCluster={switchCluster} user={user} tabs={customTabs} editing={editing} onSelect={selectTab}
       onPod={openPod} onEdit={setEditing} onSignOut={onSignOut}>
       {editing !== null ? (
         <CustomTabEditor
@@ -103,7 +115,7 @@ function Dashboard({ user, onSignOut }: { user: string | null; onSignOut: () => 
           })}
         </div>
       ) : (
-        isPanelId(tab) && panelEnabled(tab, available) && PANELS[tab].render(openPod)
+        isPanelId(activeTab) && PANELS[activeTab].render(openPod)
       )}
       {pod && <PodDialog pod={pod} close={() => setPod(null)}/>}
     </Workspace>
@@ -118,7 +130,8 @@ export default function App() {
   const client = useQueryClient()
   const [state, setState] = useState<'checking' | 'out' | 'in'>('checking')
   const [user, setUser] = useState<string | null>(null)
-  const [available, setAvailable] = useState(() => capabilities({}))
+  const [flags, setFlags] = useState<ProviderFlags>({})
+  const [cluster, setCluster] = useState<Cluster>()
 
   // Clear session-bound data after the dashboard has unmounted, including on expiry.
   useEffect(() => {
@@ -131,7 +144,7 @@ export default function App() {
       .then(info => {
         if (!alive) return
         setUser(info.user)
-        setAvailable(capabilities(info))
+        setFlags(info)
         setState(info.authenticated ? 'in' : 'out')
       })
       .catch(() => { if (alive) setState('out') })
@@ -150,10 +163,17 @@ export default function App() {
   }
 
   if (state === 'checking') return <main className="checking"><p>Loading…</p></main>
-  if (state === 'out') return <Login onSignedIn={(name, flags) => {
+  if (state === 'out') return <Login keycloak={flags.keycloakEnabled} onSignedIn={(name, flags) => {
     setUser(name)
-    setAvailable(capabilities(flags))
+    setFlags(flags)
+    setCluster(undefined)
     setState('in')
   }} />
+  async function refreshRegistry() {
+    const info = await getJson<SessionInfo>('/api/session')
+    if (info.authenticated) setFlags(info)
+    else setState('out')
+  }
+  const available = capabilities(flags, cluster, setCluster, refreshRegistry)
   return <CapabilityContext value={available}><Dashboard user={user} onSignOut={() => void signOut()} /></CapabilityContext>
 }

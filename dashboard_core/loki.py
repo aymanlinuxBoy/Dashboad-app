@@ -15,7 +15,8 @@ class Loki:
     """Read-only log queries against the Loki gateway, reached through the Kubernetes API
     service proxy (same kubectl access as the Kubernetes panel). No Loki password is needed."""
 
-    def __init__(self, kubectl, context, cluster, sample_cache=None, sample_ttl=0):
+    def __init__(self, kubectl, context, cluster, sample_cache=None, sample_ttl=0, service=None):
+        self.service_path = service.proxy() if service else LOKI_SERVICE_PATH
         self.sample_cache, self.sample_ttl = sample_cache, sample_ttl
         self.kubectl, self.context, self.cluster = kubectl, context, cluster
 
@@ -81,7 +82,7 @@ class Loki:
     def _fetch_sample(self, logql, minutes, limit):
         end = time.time_ns()
         start = end - minutes * 60 * 10**9
-        path = LOKI_SERVICE_PATH + '/loki/api/v1/query_range?' + urlencode(
+        path = self.service_path + '/loki/api/v1/query_range?' + urlencode(
             {'query': logql, 'start': start, 'end': end, 'limit': limit, 'direction': 'backward'})
         cmd = [self.kubectl, '--context', self.context, '--request-timeout=60s', 'get', '--raw', path]
         try:

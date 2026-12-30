@@ -21,13 +21,13 @@ export function ProjectValue({ row, metric }: { row?: ProjectQuota; metric: 'GPU
 }
 
 export function Utilization({ series: history = [], loading }: { series?: Series; loading: boolean }) {
-  const { gpu, runai } = useCapabilities()
-  const fallback = gpu && !loading && !history.some(p => p.v != null)
+  const { gpu, runai, environment, cluster, prometheus } = useCapabilities()
+  const fallback = prometheus && gpu && !loading && !history.some(p => p.v != null)
   const dcgm = useQuery({
-    queryKey: ['dcgm-history', 'downstream'],
+    queryKey: ['dcgm-history', cluster],
     enabled: fallback,
     queryFn: () => sendJson<QueryResult>('POST', '/api/query', {
-      datasource: 'cluster-downstream', expr: 'avg(DCGM_FI_DEV_GPU_UTIL)', minutes: 60, step: 300,
+      datasource: 'cluster-' + cluster, expr: 'avg(DCGM_FI_DEV_GPU_UTIL)', minutes: 60, step: 300,
     }),
   })
   const series: Series = fallback ? (dcgm.data?.series[0]?.points ?? []).map(([t, v]) => ({ t, v })) : history
@@ -54,7 +54,7 @@ export function Utilization({ series: history = [], loading }: { series?: Series
   if (!gpu && !runai) return null
   return <section className="surface utilization">
     <div className="panel-heading"><h3>GPU utilization</h3><span className="time-range"><Clock3 size={14}/>Last hour</span></div>
-    {fallback && <small className="muted">{runai && 'Run:ai history unavailable · '}Downstream DCGM device average</small>}
+    {fallback && <small className="muted">{runai && 'Run:ai history unavailable · '}{environment?.clusters[cluster] ?? 'Downstream'} DCGM device average</small>}
     {fallback && dcgm.isError && <p role="alert">{dcgm.error.message}</p>}
     {last < 0 ? <p className="empty">{loading || (fallback && dcgm.isPending) ? 'Loading utilization…' : 'No utilization samples for this hour.'}</p> :
       <><div className="reading"><b>{current?.v == null ? '—' : Number(current.v.toFixed(1))+'%'}</b>

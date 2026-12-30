@@ -1,0 +1,31 @@
+# Shared by the local React preview and dashboard-v2. Supply credentials at startup.
+version: 2
+environment:
+  id: ai-production
+  name: AI Production
+  location: on-premises
+  platform: kubernetes
+
+defaultCluster: downstream
+clusters:
+  - id: downstream
+    name: GPU workers
+    context: downstream
+    gpu: dcgm
+    lokiStream: downstream
+    allowRuleChanges: true
+  - id: upstream
+    name: Management
+    context: upstream
+    lokiStream: local
+
+integrations:
+  alertmanager: true
+  runai:
+    enabled: true
+    baseUrl: https://runai-poc-integrant.duckdns.org
+  availability: prometheus
+  lokiContext: upstream
+
+workloadConfig: ai-production-workloads.json
+allowTerminal: true

@@ -1,3 +1,5 @@
+import { useCapabilities } from '../capabilities'
+import ClusterOptions from '../shared/ClusterOptions'
 import { useState } from 'react'
 import { Activity, Boxes, Layers } from 'lucide-react'
 import type { Cluster, WhWorkload } from '../api'
@@ -7,7 +9,8 @@ import ResourceBrowser from './ResourceBrowser'
 import WorkloadHealthPanel from './WorkloadHealthPanel'
 
 export default function KubernetesResources({ onPod }: { onPod: OpenPod }) {
-  const [cluster, setCluster] = useState<Cluster>('downstream')
+  const { cluster: active, localPicker } = useCapabilities()
+  const [cluster, setCluster] = useState<Cluster>(active)
   const [view, setView] = useState<'browse' | 'health'>('browse')
   const [target, setTarget] = useState<ResourceTarget | null>(null)
 
@@ -25,16 +28,15 @@ export default function KubernetesResources({ onPod }: { onPod: OpenPod }) {
           <Activity size={15} />Workload health
         </button>
       </div>
-      <label className="rb-control cluster-picker">
+      {localPicker && <label className="rb-control cluster-picker">
         <Layers size={16} />
         <select value={cluster} aria-label="Cluster" onChange={e => {
           setTarget(null)
           setCluster(e.target.value as Cluster)
         }}>
-          <option value="downstream">Downstream · GPU</option>
-          <option value="upstream">Upstream · Control plane</option>
+          <ClusterOptions compute="Downstream · GPU" management="Upstream · Control plane"/>
         </select>
-      </label>
+      </label>}
     </header>
     {view === 'browse' && <ResourceBrowser key={cluster} cluster={cluster} onPod={onPod} target={target} />}
     {/* Keep filters and expanded rows when inspecting a workload. Reset them on cluster changes. */}

@@ -8,6 +8,8 @@ on:
       - '!v2/frontend/tests/**'
       - '!v2/frontend/**/*.md'
       - 'v2/backend/api/**'
+      - 'v2/backend/examples/ai-production.yaml'
+      - 'v2/backend/examples/ai-production-workloads.json'
       - 'v2/backend/requirements.txt'
       - 'Dockerfile.v2'
       - 'deploy/k8s/v2/10-pvc.yaml'
@@ -56,6 +58,9 @@ jobs:
             v2/backend/requirements.txt
             v2/backend/requirements-dev.txt
       - run: pip install -r v2/backend/requirements-dev.txt
+      - name: Validate the production environment and namespace settings
+        working-directory: v2/backend
+        run: python -m api --environment-config examples/ai-production.yaml --check-config
       - run: python -m unittest discover -s tests -v
         working-directory: v2/backend
 

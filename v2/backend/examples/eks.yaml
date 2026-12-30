@@ -1,0 +1,25 @@
+# Starter profile for Amazon EKS. Copy beside its workloads file, replace the contexts, then run
+#   python -m api --environment-config eks.yaml --check-config
+# Contexts are kubeconfig context names. Cloud sign-in happens in the kubeconfig (exec plugin), not here.
+version: 2
+environment:
+  id: eks
+  name: Amazon EKS
+  location: AWS us-east-1
+  platform: kubernetes
+
+defaultCluster: eks-compute
+clusters:
+  - id: eks-compute
+    name: Compute
+    context: "arn:aws:eks:us-east-1:111122223333:cluster/ai-compute"
+    gpu: dcgm
+  - id: eks-mgmt
+    name: Management
+    context: "arn:aws:eks:us-east-1:111122223333:cluster/platform"
+
+integrations:
+  availability: prometheus
+  alertmanager: true
+
+workloadConfig: eks-workloads.json

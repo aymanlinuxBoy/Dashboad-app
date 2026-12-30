@@ -1,0 +1,47 @@
+{
+  "realm": "clusterpulse",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "passwordPolicy": "length(12) and notUsername",
+  "groups": [
+    {"name": "clusterpulse-read"},
+    {"name": "clusterpulse-write"},
+    {"name": "clusterpulse-admin"}
+  ],
+  "clients": [
+    {
+      "clientId": "clusterpulse",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${CLUSTERPULSE_CLIENT_SECRET}",
+      "redirectUris": ["http://127.0.0.1:8094/api/keycloak/callback"],
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "attributes": {"pkce.code.challenge.method": "S256"}
+    },
+    {
+      "clientId": "clusterpulse-directory",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${CLUSTERPULSE_DIRECTORY_SECRET}",
+      "standardFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "defaultClientScopes": ["basic", "roles", "kc-admin-api"]
+    }
+  ],
+  "users": [
+    {
+      "username": "service-account-clusterpulse-directory",
+      "enabled": true,
+      "serviceAccountClientId": "clusterpulse-directory",
+      "clientRoles": {"realm-management": ["manage-users", "query-users", "view-users"]}
+    }
+  ]
+}

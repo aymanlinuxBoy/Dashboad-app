@@ -31,18 +31,19 @@ export type Metrics = {
 export type Workload = { id: string; name: string; projectName: string; phase: string; gpuRequested: Value; runningSeconds: Value; pendingSeconds: Value }
 
 export function useMetrics(scope: 'cluster' | 'all' = 'cluster', requested = true) {
-  const enabled = useCapabilities().runai && requested
+  const { cluster, runai } = useCapabilities()
+  const enabled = runai && requested
   return useQuery({
-    queryKey: ['metrics', scope],
-    queryFn: () => getJson<Metrics>('/api/metrics', { scope }),
+    queryKey: ['metrics', cluster, scope],
+    queryFn: () => getJson<Metrics>('/api/metrics', { cluster, scope }),
     enabled, staleTime: 25_000,
   })
 }
 
 export function useWorkloads() {
-  const enabled = useCapabilities().runai
+  const { cluster, runai: enabled } = useCapabilities()
   return useQuery({
-    queryKey: ['workloads'], queryFn: () => getJson<{ workloads: Workload[] }>('/api/workloads'),
+    queryKey: ['workloads', cluster], queryFn: () => getJson<{ workloads: Workload[] }>('/api/workloads', { cluster }),
     enabled, staleTime: 25_000,
   })
 }

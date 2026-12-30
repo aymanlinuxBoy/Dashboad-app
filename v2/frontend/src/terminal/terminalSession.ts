@@ -150,6 +150,7 @@ export function connectTerminal(host: HTMLElement, term: XTerm, fit: FitAddon) {
   })
 
   ws.onopen = () => {
+    if (session?.ws !== ws) return
     update({ status: 'open' })
     sendResize()
     term.write(`Connected to ${label}. Type help for commands.\r\n`)
@@ -158,6 +159,7 @@ export function connectTerminal(host: HTMLElement, term: XTerm, fit: FitAddon) {
     term.focus()
   }
   ws.onmessage = event => {
+    if (session?.ws !== ws) return
     let message: ServerMessage
     try { message = JSON.parse(String(event.data)) as ServerMessage } catch { return }
     if (message.type === 'output') {

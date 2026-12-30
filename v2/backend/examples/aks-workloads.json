@@ -1,0 +1,6 @@
+{
+  "clusters": {
+    "aks-compute": { "namespaces": { "default": true, "kube-system": true } },
+    "aks-mgmt": { "namespaces": { "monitoring": true, "kube-system": true } }
+  }
+}

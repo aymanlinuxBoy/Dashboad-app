@@ -21,10 +21,10 @@ type GpuReport = {
 }
 
 export function useGpu() {
-  const enabled = useCapabilities().gpu
+  const { cluster, gpu: enabled } = useCapabilities()
   return useQuery({
-    queryKey: ['gpu'],
-    queryFn: () => getJson<GpuReport>('/api/gpu'),
+    queryKey: ['gpu', cluster],
+    queryFn: () => getJson<GpuReport>('/api/gpu', { cluster }),
     enabled,
     staleTime: 25_000,
   })

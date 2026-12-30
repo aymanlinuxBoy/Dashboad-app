@@ -1,3 +1,5 @@
+import { useCapabilities } from '../capabilities'
+import ClusterOptions from '../shared/ClusterOptions'
 import { useState } from 'react'
 import { Activity, Box, ScrollText, Search } from 'lucide-react'
 import type { Cluster } from '../api'
@@ -5,7 +7,8 @@ import type { Cluster } from '../api'
 import { useSnapshot, type OpenPod } from './snapshot'
 
 export default function Pods({ onPod }: { onPod: OpenPod }) {
-  const [cluster, setCluster] = useState<Cluster>('downstream')
+  const { logs, cluster: active, localPicker } = useCapabilities()
+  const [cluster, setCluster] = useState<Cluster>(active)
   const [namespace, setNamespace] = useState('')
   const [search, setSearch] = useState('')
   const [phase, setPhase] = useState('')
@@ -20,9 +23,9 @@ export default function Pods({ onPod }: { onPod: OpenPod }) {
   return <section className="panel">
     <h2>Pods</h2>
     <div className="controls" onChange={() => setPage(0)}>
-      <label>Cluster<select value={cluster} onChange={e => {
+      {localPicker && <label>Cluster<select value={cluster} onChange={e => {
         setCluster(e.target.value as Cluster); setNamespace(''); setPhase(''); setSearch('')
-      }}><option value="downstream">GPU cluster (downstream)</option><option value="upstream">Control plane (upstream)</option></select></label>
+      }}><ClusterOptions/></select></label>}
       <label>Namespace<select value={namespace} onChange={e => setNamespace(e.target.value)}>
         <option value="">All namespaces</option>
         {[...new Set([...pods.map(p => p.namespace), namespace])].filter(Boolean).sort().map(n => <option key={n}>{n}</option>)}
@@ -48,7 +51,7 @@ export default function Pods({ onPod }: { onPod: OpenPod }) {
           <td>{p.restarts}</td><td>{p.node || '—'}</td>
           <td><div className="pod-actions">
             <button onClick={() => onPod(p.namespace,p.name,cluster,'events')}><Activity size={14}/>Events</button>
-            <button onClick={() => onPod(p.namespace,p.name,cluster,'logs')}><ScrollText size={14}/>Logs</button>
+            {logs && <button onClick={() => onPod(p.namespace,p.name,cluster,'logs')}><ScrollText size={14}/>Logs</button>}
           </div></td>
         </tr>)}
         {!filtered.length && <tr><td colSpan={6}>No pods match this selection.</td></tr>}

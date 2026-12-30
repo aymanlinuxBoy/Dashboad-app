@@ -1,3 +1,5 @@
+import { useCapabilities } from './capabilities'
+import ClusterOptions from './shared/ClusterOptions'
 import { useNamespaces } from './kubernetes/useNamespaces'
 import { ArrowLeft, Search, ScanSearch } from 'lucide-react'
 import { useState } from 'react'
@@ -38,17 +40,18 @@ function Insights({ params }: { params: Record<string, string> }) {
 }
 
 export default function Logs({ initialPod }: { initialPod?: {namespace: string; pod: string; cluster: Cluster; view: PodView; uid?: string} | null }) {
-  const [cluster, setCluster] = useState<Cluster>(initialPod?.cluster ?? 'downstream')
+  const { logs: logsEnabled, cluster: active, localPicker } = useCapabilities()
+  const [cluster, setCluster] = useState<Cluster>(initialPod?.cluster ?? active)
   const [namespace, setNamespace] = useState(initialPod?.namespace ?? '__all__')
   const [selected, setSelected] = useState<Pick<PodCount, 'namespace' | 'pod'> | null>(initialPod ?? null)
-  const [view, setView] = useState<PodView>(initialPod?.view ?? 'logs')
+  const [view, setView] = useState<PodView>(!logsEnabled && (!initialPod || initialPod.view === 'logs') ? 'details' : initialPod?.view ?? 'logs')
   const [minutes, setMinutes] = useState('5')
   const [draft, setDraft] = useState('')
   const [q, setQ] = useState('')
   const namespaces = useNamespaces(cluster, !initialPod && view === 'logs')
   const ns = selected?.namespace ?? namespace
   const params = { cluster, namespace: ns, exact: ns === '__all__' ? '0' : '1', q }
-  const logs = useQuery({ queryKey: ['logs', params, minutes, selected?.pod], retry: false, staleTime: 20_000, enabled: view === 'logs',
+  const logs = useQuery({ queryKey: ['logs', params, minutes, selected?.pod], retry: false, staleTime: 20_000, enabled: logsEnabled && view === 'logs',
     queryFn: () => getJson<LogResult>('/api/logs', { ...params, minutes, limit: selected || ns === '__all__' ? '300' : '1000',
       ...(selected ? { pod: selected.pod } : {}) }) })
   const data = logs.data
@@ -68,9 +71,9 @@ export default function Logs({ initialPod }: { initialPod?: {namespace: string; 
       if (draft.trim() !== q) setQ(draft.trim())
       else if (!logs.isFetching) void logs.refetch()
     }}>
-      {!initialPod && <><label>Cluster <select value={cluster} onChange={e => { setSelected(null); setNamespace('__all__'); setCluster(e.target.value as Cluster) }}>
-        <option value="downstream">GPU cluster (downstream)</option><option value="upstream">Control plane (upstream)</option>
-      </select></label>
+      {!initialPod && <>{localPicker && <label>Cluster <select value={cluster} onChange={e => { setSelected(null); setNamespace('__all__'); setCluster(e.target.value as Cluster) }}>
+        <ClusterOptions/>
+      </select></label>}
       <label>Namespace <select value={ns} onChange={e => { setSelected(null); setNamespace(e.target.value) }}>
         <option value="__all__">All namespaces</option>
         {[...new Set([...(namespaces.data?.namespaces ?? []),ns])].filter(n => n !== '__all__').map(n => <option key={n}>{n}</option>)}
@@ -121,7 +124,7 @@ export default function Logs({ initialPod }: { initialPod?: {namespace: string; 
         </button>
       </div>}
       <PodTabs target={{ cluster, namespace: selected.namespace, pod: selected.pod, uid: initialPod?.uid }}
-        view={view} onChange={setView}>{logContent}</PodTabs>
+        view={view} onChange={setView}>{logsEnabled && logContent}</PodTabs>
     </> : <><h2>Logs</h2>{logContent}</>}
   </section>
 }

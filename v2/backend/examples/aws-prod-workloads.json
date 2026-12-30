@@ -1,0 +1,7 @@
+{
+  "clusters": {
+    "eks-ai":    { "namespaces": { "default": true, "gpu-operator": true } },
+    "eks-apps":  { "namespaces": { "default": true } },
+    "eks-infra": { "namespaces": { "kube-system": true } }
+  }
+}

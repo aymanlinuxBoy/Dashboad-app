@@ -1,0 +1,25 @@
+# Starter profile for Google GKE. Copy beside its workloads file, replace the contexts, then run
+#   python -m api --environment-config gke.yaml --check-config
+# Contexts are kubeconfig context names. Cloud sign-in happens in the kubeconfig (exec plugin), not here.
+version: 2
+environment:
+  id: gke
+  name: Google GKE
+  location: GCP us-central1
+  platform: kubernetes
+
+defaultCluster: gke-compute
+clusters:
+  - id: gke-compute
+    name: Compute
+    context: "gke_my-project_us-central1_ai-compute"
+    gpu: dcgm
+  - id: gke-mgmt
+    name: Management
+    context: "gke_my-project_us-central1_platform"
+
+integrations:
+  availability: prometheus
+  alertmanager: true
+
+workloadConfig: gke-workloads.json

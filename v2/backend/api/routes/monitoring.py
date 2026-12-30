@@ -13,11 +13,17 @@ def monitoring_router(state: State) -> APIRouter:
     providers = state.providers
 
     @router.get('/gpu')
-    def gpu():
-        if providers.gpu is None:
+    def gpu(cluster: str = ''):
+        view = cluster_view(state, cluster)
+        if view is None:
+            return error_response(400, 'Unknown cluster.')
+        provider = providers.gpu if view == state.registry.default else None
+        if state.dynamic and view in state.gpu_clusters:
+            provider = state.kube_views[view]
+        if provider is None:
             return error_response(503, 'GPU inventory is disabled for this dashboard.')
         try:
-            return json_response(200, providers.gpu.gpu_devices())
+            return json_response(200, provider.gpu_devices())
         except Exception:
             return error_response(502, 'GPU data unavailable. Check kubectl access to the gpu-operator namespace.')
 
@@ -32,11 +38,14 @@ def monitoring_router(state: State) -> APIRouter:
             return error_response(502, 'Storage data unavailable. Check kubectl access to the monitoring namespace.')
 
     @router.get('/node-network')
-    def node_network():
+    def node_network(cluster: str = ''):
+        view = cluster_view(state, cluster)
+        if view is None:
+            return error_response(400, 'Unknown cluster.')
         # NIC state, bonds, throughput, errors and ICMP latency per node, from Prometheus only.
         try:
             return json_response(200, state.network_cache.get_or_compute(
-                'node-network', 25, lambda: build_network(state.kube._prom)))
+                ('node-network', view), 25, lambda: build_network(state.kube_views[view]._prom)))
         except Exception:
             return error_response(502, 'Node network data unavailable. Check Prometheus access from the monitoring namespace.')
 

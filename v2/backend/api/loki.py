@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 from api.cache import TTLCache
 from dashboard_core.kube_types import KubeError
 from dashboard_core.log_insights import LogInsights as BaseLogInsights
-from dashboard_core.loki import LOKI_SERVICE_PATH, Loki as BaseLoki
+from dashboard_core.loki import Loki as BaseLoki
 
 SMALL_SAMPLE = 100
 
@@ -18,7 +18,7 @@ class LogUnavailable(KubeError):
 
 class Loki(BaseLoki):
     def _read(self, logql, start, end, limit, seconds):
-        path = LOKI_SERVICE_PATH + '/loki/api/v1/query_range?' + urlencode({
+        path = self.service_path + '/loki/api/v1/query_range?' + urlencode({
             'query': logql, 'start': start, 'end': end, 'limit': limit, 'direction': 'backward',
         })
         cmd = [self.kubectl, '--context', self.context, f'--request-timeout={seconds}s',

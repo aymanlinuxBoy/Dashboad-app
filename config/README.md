@@ -1,30 +1,38 @@
 # Monitored namespaces and thresholds
 
-`dashboard.json` is the one source of truth for the Kubernetes resources tab. Each cluster has its own
-namespace list, and `true` or `false` turns a namespace on or off without removing it.
+## React dashboard
 
-## Running locally
+The AI Production installation uses [ai-production.yaml](../v2/backend/examples/ai-production.yaml)
+and [ai-production-workloads.json](../v2/backend/examples/ai-production-workloads.json).
+The YAML registers clusters and integrations. The JSON controls workload health checks.
+A namespace set to `false` is optional here and remains visible in Kubernetes resources.
 
-`python3 app-v2.py` reads `config/dashboard.json` automatically. Edits are picked up on the next refresh.
+The React workflow validates the pair, builds the `dashboard-v2-profile` ConfigMap and
+deploys a new image on changes to either file on main. The pod requires both files at
+`/config`. Startup fails if either file is missing or invalid. Credentials stay in the existing
+Kubernetes Secrets. The previous deployment's `dashboard-v2-config` is left in place for rollback.
 
-## Running in the cluster
-
-Both dashboards mount `dashboard.json` at `/config`. Each GitHub Actions workflow updates its own
-ConfigMap from the same file in Git. A change to `config/dashboard.json` on `main` triggers both workflows.
-
-For a manual installation or update, select `dashboard-v2-config` for React or `dashboard-config`
-for the original dashboard. The next deployment of that dashboard restores the version from Git.
+For a manual installation from the repository root, first validate the profile using the
+[local instructions](../v2/backend/ENVIRONMENTS.md#run-the-existing-ai-production-installation-locally).
+Then create the ConfigMap in the intended cluster before deploying the React manifest.
 
 ```sh
-configmap=dashboard-v2-config
-kubectl -n runai-dashboard create configmap "$configmap" \
-  --from-file=config/dashboard.json --dry-run=client -o yaml | kubectl -n runai-dashboard apply -f -
+kubectl -n runai-dashboard create configmap dashboard-v2-profile \
+  --from-file=v2/backend/examples/ai-production.yaml \
+  --from-file=v2/backend/examples/ai-production-workloads.json \
+  --dry-run=client -o yaml | kubectl -n runai-dashboard apply -f -
 ```
 
-Kubernetes updates the mounted file within about a minute, and the app re-reads it on the next refresh,
-so no restart is needed.
+The API reads these files at startup. Restart the React deployment after a manual configuration
+change. This ends active dashboard sessions.
 
-## If the file is missing or invalid
+## Original dashboard
 
-The tab shows a warning banner with the reason and keeps the last good configuration. A missing file
-monitors nothing rather than falling back to a default namespace.
+`python3 app-v2.py` reads [dashboard.json](dashboard.json) automatically. The original
+workflow deploys that file as `dashboard-config` at `/config/dashboard.json`. The React image
+also bundles it for legacy startup without a profile. Changes to this shared file trigger both
+image builds. Only the original production dashboard uses it for namespace checks.
+
+The original dashboard reads edits after the file updates and the next refresh runs.
+Invalid edits produce a warning and retain the last good settings. If no settings were ever
+loaded, no namespaces are monitored.

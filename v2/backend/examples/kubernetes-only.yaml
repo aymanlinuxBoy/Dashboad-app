@@ -1,0 +1,10 @@
+version: 1
+workloadConfig: kubernetes-workloads.json
+environment:
+  id: lab
+  name: Kubernetes lab
+clusters:
+  - id: primary
+    name: Lab cluster
+    role: compute
+    context: lab-context

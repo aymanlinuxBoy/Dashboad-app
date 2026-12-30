@@ -39,7 +39,10 @@ def runai_router(state: State) -> APIRouter:
                 'scope': 'all' if state.projects is None else sorted(state.projects),
             })
         except HTTPError as e:  # HTTPError is a URLError, so it must be caught first
-            return error_response(502, 'Run:ai returned HTTP %s. Check credentials and project permissions.' % e.code)
+            message = 'Run:ai returned HTTP %s' % e.code
+            if e.code in (401, 403):
+                message += '. Check credentials and project permissions.'
+            return error_response(502, message)
         except (URLError, TimeoutError):
             return error_response(502, 'Cannot reach Run:ai. Check network, DNS and trusted TLS certificates.')
         except Exception:

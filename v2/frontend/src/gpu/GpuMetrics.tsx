@@ -1,3 +1,4 @@
+import { useCapabilities } from '../capabilities'
 import { useGpu } from './useGpu'
 
 function percent(value: number | null) {
@@ -5,11 +6,12 @@ function percent(value: number | null) {
 }
 
 export default function GpuMetrics() {
+  const { environment, cluster } = useCapabilities()
   const query = useGpu()
   const report = query.data
 
   return <section className="panel">
-    <h2>GPU metrics · downstream cluster</h2>
+    <h2>GPU metrics · {environment?.clusters[cluster] ?? 'downstream cluster'}</h2>
     {query.isPending && <p>Loading GPU metrics…</p>}
     {query.isError && <p className="error" role="alert">{query.error.message}</p>}
     {report && <>

@@ -1,3 +1,4 @@
+import { useCapabilities } from './capabilities'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { getJson, sendJson } from './api'
@@ -11,6 +12,8 @@ type RulesResponse = { rules: Rule[]; errors: Record<string, string> }
 const SEVERITIES = ['critical', 'warning', 'info']
 
 export default function AlertRules() {
+  const { cluster } = useCapabilities()
+  const target = '?cluster=' + encodeURIComponent(cluster)
   const queryClient = useQueryClient()
   const [alert, setAlert] = useState('')
   const [expr, setExpr] = useState('')
@@ -19,15 +22,15 @@ export default function AlertRules() {
   const [summary, setSummary] = useState('')
 
   const list = useQuery({
-    queryKey: ['alert-rules'],
-    queryFn: () => getJson<RulesResponse>('/api/alert-rules'),
+    queryKey: ['alert-rules', cluster],
+    queryFn: () => getJson<RulesResponse>('/api/alert-rules', { cluster }),
     refetchInterval: 30_000,
   })
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: ['alert-rules'] })
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['alert-rules', cluster] })
 
   const add = useMutation({
-    mutationFn: () => sendJson<{ created: string }>('POST', '/api/alert-rules',
+    mutationFn: () => sendJson<{ created: string }>('POST', '/api/alert-rules' + target,
       { alert, expr, for: forDuration, severity, summary }),
     onSuccess: () => {
       setAlert('')
@@ -38,7 +41,7 @@ export default function AlertRules() {
   })
 
   const remove = useMutation({
-    mutationFn: (name: string) => sendJson<{ deleted: string }>('DELETE', '/api/alert-rules/' + encodeURIComponent(name)),
+    mutationFn: (name: string) => sendJson<{ deleted: string }>('DELETE', '/api/alert-rules/' + encodeURIComponent(name) + target),
     onSuccess: refresh,
   })
 

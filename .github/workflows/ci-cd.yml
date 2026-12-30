@@ -82,18 +82,21 @@ jobs:
           case "$DASHBOARD" in
             runai-dashboard)
               config=dashboard-config
+              files=(--from-file=config/dashboard.json)
               deployment=deploy/k8s/06-deployment.yaml
               cp deploy/k8s/07-service.yaml deploy/k8s/08-ingress.yaml "$out/"
               ;;
             dashboard-v2)
-              config=dashboard-v2-config
+              config=dashboard-v2-profile
+              files=(--from-file=v2/backend/examples/ai-production.yaml
+                     --from-file=v2/backend/examples/ai-production-workloads.json)
               deployment=deploy/k8s/v2/11-deployment.yaml
               cp deploy/k8s/v2/10-pvc.yaml deploy/k8s/v2/12-service.yaml deploy/k8s/v2/13-ingress.yaml "$out/"
               ;;
             *) echo "::error::Unknown dashboard"; exit 1 ;;
           esac
           kubectl -n "$K8S_NAMESPACE" create configmap "$config" \
-            --from-file=config/dashboard.json --dry-run=client -o yaml > "$out/00-configmap.yaml"
+            "${files[@]}" --dry-run=client -o yaml > "$out/00-configmap.yaml"
           kubectl set image --local -f "$deployment" "dashboard=$IMAGE_REPOSITORY:${IMAGE_TAG:?Missing image tag}" \
             -o yaml > "$out/20-deployment.yaml"
 

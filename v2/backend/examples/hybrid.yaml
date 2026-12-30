@@ -1,0 +1,27 @@
+# Example only. Replace kubeconfig contexts before starting this installation.
+version: 2
+environment: {id: hybrid, name: Hybrid infrastructure}
+defaultCluster: gpu-workers
+clusters:
+  - id: gpu-workers
+    name: GPU workers
+    context: local-gpu
+    environment: {id: datacenter, name: AI Production, location: on-premises}
+    allowRuleChanges: true
+    gpu: dcgm
+  - id: eks-ai
+    name: Training
+    context: aws-prod-1
+    environment: {id: aws-prod, name: AWS Production, location: AWS}
+    gpu: dcgm
+  - id: eks-apps
+    name: Applications
+    context: aws-prod-2
+    environment: {id: aws-prod, name: AWS Production, location: AWS}
+  - id: aks-tools
+    name: Platform
+    context: azure-tools
+    environment: {id: azure-dev, name: Azure Development, location: Azure}
+integrations:
+  availability: prometheus
+workloadConfig: hybrid-workloads.json

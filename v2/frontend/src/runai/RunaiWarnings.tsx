@@ -1,19 +1,27 @@
 import type { useMetrics } from './runaiQueries'
+import { warningGroups, warningTitle } from './warnings'
 
-export default function RunaiWarnings({ query }: { query: ReturnType<typeof useMetrics> }) {
+type MetricsQuery = ReturnType<typeof useMetrics>
+
+function errorsFor(query?: MetricsQuery): Record<string, string> {
+  if (!query?.isEnabled) return {}
+  return query.isError ? { metrics: query.error.message } : query.data?.errors ?? {}
+}
+
+export default function RunaiWarnings({ query, workloadError, projects }: {
+  query: ReturnType<typeof useMetrics>
+  workloadError?: string
+  projects?: MetricsQuery
+}) {
   if (!query.isEnabled) return null
-  if (query.isPending) return <p>Loading Run:ai metrics…</p>
-  if (query.isError) return <p role="alert">{query.error.message}</p>
-  const warnings = Object.entries(query.data.errors)
-  if (!warnings.length) return null
-  const groups = new Map<string, string[]>()
-  for (const [section, message] of warnings) {
-    groups.set(message, [...(groups.get(message) ?? []), section])
-  }
+  const groups = warningGroups(errorsFor(query), workloadError, errorsFor(projects))
+  if (!groups.size) return query.isPending ? <p>Loading Run:ai metrics…</p> : null
+  const outage = groups.size === 1 && groups.has('Run:ai returned HTTP 503')
   return <details className="metrics-warnings">
-    <summary>Some Run:ai metrics are stale or unavailable ({warnings.length})</summary>
+    <summary>{outage ? 'Run:ai service unavailable (HTTP 503). Retrying automatically.'
+      : 'Some Run:ai data is stale or unavailable'}</summary>
     <ul>{Array.from(groups, ([message, entries]) => <li key={message}>
-      {message} <span className="muted">({entries.join(', ')})</span>
+      {outage ? 'Affected data' : warningTitle(message)} <span className="muted">({entries.join(', ')})</span>
     </li>)}</ul>
   </details>
 }

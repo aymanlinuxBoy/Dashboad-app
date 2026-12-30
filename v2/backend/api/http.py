@@ -19,6 +19,5 @@ def error_response(status, message):
 
 
 def cluster_view(state, cluster):
-    """Cluster view from ?cluster=, default downstream. None if unknown."""
-    name = cluster or 'downstream'
-    return name if name in state.kube_views else None
+    """Resolve only public IDs registered for this installation."""
+    return state.registry.resolve(cluster)

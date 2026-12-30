@@ -1,8 +1,9 @@
+import { useCapabilities } from '../capabilities'
 import { useSnapshot } from '../kubernetes/snapshot'
 import { readiness } from './nodeInventory'
 
 export function useNodeReadiness() {
-  const snapshot = useSnapshot('downstream')
+  const snapshot = useSnapshot(useCapabilities().cluster)
   const statuses = new Map(snapshot.data?.nodes.map(node => [node.name, readiness(node)]))
   function statusFor(name: string) {
     if (snapshot.isPending) return 'Loading…'

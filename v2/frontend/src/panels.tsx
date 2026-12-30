@@ -1,3 +1,4 @@
+import PlatformMetrics, { ExporterMetrics } from './overview/PlatformMetrics'
 import type { OpenPod } from './kubernetes/snapshot'
 import { Suspense, type ReactNode } from 'react'
 import Overview from './overview/Overview'
@@ -7,19 +8,21 @@ import {
   Nodes, Pods, PromQL, RunaiMonitor, Storage, SystemStatus,
 } from './LazyPanels'
 
-export type PanelId = 'pods' | 'overview' | 'nodes' | 'gpu' | 'kubernetes' | 'storage' | 'availability' | 'logs' | 'status'
+export type PanelId = 'slurm-jobs' | 'slurm-partitions' | 'pods' | 'overview' | 'nodes' | 'gpu' | 'kubernetes' | 'storage' | 'availability' | 'logs' | 'status'
   | 'promql' | 'datasources' | 'availability-downstream' | 'network' | 'alert-rules' | 'terminal' | 'pod-shell' | 'runai'
 
 // The panels a tab can contain. Each one is a built-in component, so a custom tab can only show
 // what the dashboard already knows how to show. It cannot add its own queries.
 export const PANELS: Record<PanelId, { label: string; render: (openPod: OpenPod) => ReactNode }> = {
-  overview: { label: 'Overview', render: (openPod) => <Overview onPod={openPod} /> },
+  overview: { label: 'Overview', render: (openPod) => <PlatformMetrics view="overview"><Overview onPod={openPod} /></PlatformMetrics> },
+  'slurm-jobs': { label: 'Job metrics', render: () => <ExporterMetrics view="jobs"/> },
+  'slurm-partitions': { label: 'Partitions', render: () => <ExporterMetrics view="partitions"/> },
   pods: { label: 'Pods', render: onPod => <Pods onPod={onPod} /> },
-  nodes: { label: 'Nodes', render: () => <Nodes /> },
-  gpu: { label: 'GPU metrics', render: () => <GpuMetrics /> },
+  nodes: { label: 'Nodes', render: () => <PlatformMetrics view="nodes"><Nodes /></PlatformMetrics> },
+  gpu: { label: 'GPU metrics', render: () => <PlatformMetrics view="gpu"><GpuMetrics /></PlatformMetrics> },
   kubernetes: { label: 'Kubernetes resources', render: onPod => <KubernetesResources onPod={onPod} /> },
-  storage: { label: 'Storage', render: () => <Storage /> },
-  network: { label: 'Node network', render: () => <NodeNetwork /> },
+  storage: { label: 'Storage', render: () => <PlatformMetrics view="storage"><Storage /></PlatformMetrics> },
+  network: { label: 'Node network', render: () => <PlatformMetrics view="network"><NodeNetwork /></PlatformMetrics> },
   'alert-rules': { label: 'Alert rules', render: () => <AlertRules /> },
   availability: { label: 'Availability', render: () => <Availability /> },
   logs: { label: 'Logs', render: () => <Logs /> },

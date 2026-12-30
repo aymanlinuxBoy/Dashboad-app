@@ -1,7 +1,7 @@
 // Typed access to the FastAPI backend. Errors from the backend arrive as {"error": "..."} with a
 // non-200 status; they are turned into ApiError so the UI can show the backend's own message.
 
-export type Cluster = 'downstream' | 'upstream'
+export type Cluster = string
 
 // Any 401 from the backend means the session ended. App listens for this and shows the sign-in form.
 export const SIGNED_OUT_EVENT = 'dashboard:signed-out'
@@ -35,7 +35,7 @@ export function getJson<T>(path: string, params: Record<string, string> = {}, si
   return requestJson<T>(query ? `${path}?${query}` : path, { signal })
 }
 
-export function sendJson<T>(method: 'POST' | 'DELETE', path: string, body?: unknown) {
+export function sendJson<T>(method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown) {
   return requestJson<T>(path, {
     method,
     headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },

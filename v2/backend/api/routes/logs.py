@@ -22,6 +22,8 @@ def _log_query(state: State, kind, namespace, q, exact, limit, cluster, pod, min
         view = cluster_view(state, cluster)
         if view is None:
             return error_response(400, 'Unknown cluster.')
+        if view not in state.loki_cluster:
+            return error_response(503, 'Loki is disabled for this cluster.')
         pod_name = pod or None
         if pod_name is not None and not K8S_NAME.fullmatch(pod_name):
             return error_response(400, 'Invalid pod name.')

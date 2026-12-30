@@ -1,3 +1,4 @@
+import { useCapabilities } from '../capabilities'
 import { useState } from 'react'
 import { Download } from 'lucide-react'
 import { useAvailability } from './useAvailability'
@@ -136,8 +137,9 @@ function ClusterAvailability({ report, level }: { report: ClusterReport; level: 
   </section>
 }
 
-// Which clusters a panel shows. The dashboard tab shows both; a custom tab can show one.
-export default function Availability({ clusters = ['downstream', 'upstream'] }: { clusters?: Cluster[] }) {
+export default function Availability({ clusters: selected }: { clusters?: Cluster[] }) {
+  const available = useCapabilities()
+  const clusters = selected ?? (available.dynamic ? [available.cluster] : available.clusters)
   const [days, setDays] = useState('30')
   const [level, setLevel] = useState('vm')
   const [exporting, setExporting] = useState(false)

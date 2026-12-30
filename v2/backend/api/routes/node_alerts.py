@@ -3,7 +3,7 @@ from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
 from api.alert_rules import RuleError, writer_for
-from api.http import error_response, json_response
+from api.http import cluster_view, error_response, json_response
 from api.node_alerts import build as build_node_alert, node_instances, parse_phrase
 from api.state import State
 
@@ -34,10 +34,13 @@ def node_alerts_router(state: State) -> APIRouter:
             return error_response(400, str(e))
 
     @router.post('/node-alerts')
-    def node_alert(body: NodeAlertIn):
+    def node_alert(body: NodeAlertIn, cluster: str = ''):
+        view = cluster_view(state, cluster)
+        if view is None:
+            return error_response(400, 'Unknown cluster.')
         # Plain choices (metric, operator, threshold) become a fixed rule scoped to one node.
         try:
-            fields = build_node_alert(node_instances(state.kube), body.node, body.metric, body.operator,
+            fields = build_node_alert(node_instances(state.kube_views[view]), body.node, body.metric, body.operator,
                                       body.threshold, body.for_, body.severity)
         except RuleError as e:
             return error_response(400, str(e))
@@ -46,7 +49,7 @@ def node_alerts_router(state: State) -> APIRouter:
         if body.preview:
             return json_response(200, {'preview': fields})
         try:
-            writer_for(state.kube).create(fields['alert'], fields['expr'], fields['for'], fields['severity'], fields['summary'])
+            writer_for(state.kube_views[view]).create(fields['alert'], fields['expr'], fields['for'], fields['severity'], fields['summary'])
         except RuleError as e:
             return error_response(400, str(e))
         return json_response(201, {'created': fields['alert']})

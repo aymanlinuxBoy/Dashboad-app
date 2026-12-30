@@ -4,12 +4,13 @@ Each job calls the same client method a page request calls, so the result lands 
 and the next page load is served from it. Rules:
 
 - Each cache is kept warm only after someone has requested that data recently. Explicitly
-  configured Loki prewarming follows overall dashboard activity.
-- Each job has its own thread, so a slow query (such as cold Loki logs) does not delay the others.
+  configured Loki prewarming follows the selected cluster in registry mode.
+- A bounded pool serves due jobs so adding clusters does not allocate a thread per job.
 - A failed run is recorded by exception type only. Messages are not stored, because they can
   contain paths or command output.
 - The cache keeps the last good value when a refresh fails, so a failed job does not blank a panel.
 """
+from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 from dataclasses import dataclass
@@ -29,13 +30,13 @@ class Job:
     last_requested: Optional[float] = None
 
 
-def requested_job(path, params):
+def requested_job(path, params, default='downstream'):
     """Match the cache key populated by a successful dashboard request."""
     if path == '/api/metrics' and params.get('scope') == 'cluster':
         return 'runai-cluster-metrics'
     if path in ('/api/metrics', '/api/workloads'):
         return 'runai-' + path.rsplit('/', 1)[1]
-    view = params.get('cluster') or 'downstream'
+    view = params.get('cluster') or default
     if path == '/api/availability' and params.get('days') == '30':
         return view + '-availability-' + (params.get('level') or 'vm')
     suffix = {'/api/kubernetes': 'snapshot', '/api/workloads-health': 'workloads-health',
@@ -44,8 +45,11 @@ def requested_job(path, params):
 
 
 class Collector:
-    def __init__(self, jobs, idle_seconds=900.0, clock=time.monotonic, wall_clock=time.time):
+    def __init__(self, jobs, idle_seconds=900.0, clock=time.monotonic, wall_clock=time.time,
+                 default='downstream', scoped_logs=False):
         self.jobs = list(jobs)
+        self.default = default
+        self.scoped_logs = scoped_logs
         self.idle_seconds = idle_seconds
         self._clock = clock
         self._wall_clock = wall_clock
@@ -54,11 +58,13 @@ class Collector:
         self._stop = threading.Event()
 
     def note_request(self, path='', params=None):
-        requested = requested_job(path, params or {})
+        params = params or {}
+        requested = requested_job(path, params, self.default)
+        log_job = (params.get('cluster') or self.default) + '-logs'
         with self._lock:
             now = self._last_request = self._clock()
             for job in self.jobs:
-                if job.name == requested or job.name.endswith('-logs'):
+                if job.name == requested or (job.name == log_job if self.scoped_logs else job.name.endswith('-logs')):
                     job.last_requested = now
 
     def active(self, now=None):
@@ -81,19 +87,27 @@ class Collector:
             job.last_ok_at = self._wall_clock()
             job.last_error = None
 
-    def _loop(self, job):
-        # Checks once a second, so a job runs as soon as the dashboard becomes active and is due,
-        # rather than waiting out a full interval that started before anyone was looking.
-        while not self._stop.is_set():
-            now = self._clock()
-            due = job.last_run is None or now - job.last_run >= job.interval
-            if due and self.job_active(job, now):
-                self.run_job(job)
-            self._stop.wait(1.0)
+    def _loop(self):
+        # Queue each job at most once, even if a provider takes longer than its interval.
+        pending = {}
+        with ThreadPoolExecutor(max_workers=6, thread_name_prefix='collector') as pool:
+            while not self._stop.is_set():
+                now = self._clock()
+                for job in self.jobs:
+                    previous = pending.get(job.name)
+                    if previous and not previous.done():
+                        continue
+                    due = job.last_run is None or now - job.last_run >= job.interval
+                    if due and self.job_active(job, now):
+                        pending[job.name] = pool.submit(self._refresh, job)
+                self._stop.wait(1.0)
+
+    def _refresh(self, job):
+        if not self._stop.is_set() and self.job_active(job, self._clock()):
+            self.run_job(job)
 
     def start(self):
-        for job in self.jobs:
-            threading.Thread(target=self._loop, args=(job,), name='collector-' + job.name, daemon=True).start()
+        threading.Thread(target=self._loop, name='collector', daemon=True).start()
 
     def stop(self):
         self._stop.set()
@@ -147,6 +161,6 @@ def build_jobs(state, log_prewarm_seconds=0.0):
             for level in ('vm', 'kubernetes'):
                 jobs.append(Job(view + '-availability-' + level, 55,
                                 lambda p=provider, mode=level: p.availability(30, mode)))
-        if log_prewarm_seconds and log_prewarm_seconds > 0:
+        if view in state.loki_cluster and log_prewarm_seconds > 0:
             jobs.append(Job(view + '-logs', log_prewarm_seconds, lambda v=view: prewarm_logs(state, v)))
     return jobs

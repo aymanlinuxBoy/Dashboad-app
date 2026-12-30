@@ -1,3 +1,4 @@
+import { useCapabilities } from '../capabilities'
 import { useState } from 'react'
 import { AlignLeft, Box, FileCode2 } from 'lucide-react'
 import type { Cluster } from '../api'
@@ -32,6 +33,7 @@ function ResourceFields({ item }: { item: Resource }) {
 export default function ResourceDetails({ item, type, onPod, yaml, cluster }: {
   item: Resource; type: Collection; onPod: OpenPod; yaml: () => void; cluster: Cluster
 }) {
+  const { logs } = useCapabilities()
   const [view, setView] = useState<PodView>('details')
   return <>
     <div className="rb-identity">
@@ -43,7 +45,7 @@ export default function ResourceDetails({ item, type, onPod, yaml, cluster }: {
       </div>
       <div className="rb-actions">
         <button className="rb-view-yaml" onClick={yaml}><FileCode2 size={15} />View YAML</button>
-        {type.id === 'pods' && <button onClick={() => onPod(item.namespace, item.name, cluster, 'logs', item.uid ?? undefined)}>
+        {logs && type.id === 'pods' && <button onClick={() => onPod(item.namespace, item.name, cluster, 'logs', item.uid ?? undefined)}>
           <AlignLeft size={15}/>Pod logs</button>}
         {type.id === 'pods' && <button onClick={() => onPod(item.namespace, item.name, cluster, view, item.uid ?? undefined)}>Expand</button>}
       </div>

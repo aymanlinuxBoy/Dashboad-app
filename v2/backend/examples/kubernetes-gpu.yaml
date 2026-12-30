@@ -1,0 +1,13 @@
+version: 1
+workloadConfig: kubernetes-workloads.json
+environment:
+  id: gpu-lab
+  name: GPU lab
+clusters:
+  - id: workers
+    name: GPU workers
+    role: compute
+    context: gpu-context
+integrations:
+  gpu: dcgm
+  availability: prometheus

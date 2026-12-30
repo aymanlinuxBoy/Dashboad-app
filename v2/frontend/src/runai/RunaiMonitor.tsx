@@ -53,7 +53,7 @@ export default function RunaiMonitor() {
     </div>
 
     {/* Errors / loading */}
-    <RunaiWarnings query={metrics}/>
+    <RunaiWarnings query={metrics} workloadError={workloads.error?.message}/>
 
     {metrics.isEnabled && <>
     {/* Summary cards */}
@@ -77,7 +77,7 @@ export default function RunaiMonitor() {
         {workloads.data && <span className="muted">{records.length} total</span>}
       </div>
       {workloads.isPending && <p>Loading workloads…</p>}
-      {workloads.isError && <p className="error" role="alert">{workloads.error.message}</p>}
+      {workloads.isError && <p role="status">{workloads.data ? 'Showing the last successful workload list.' : 'Workload list unavailable.'}</p>}
       {workloads.data && <MetricsTable
         title="Run:ai workloads"
         headers={['Workload', 'Project', 'Phase', 'GPUs requested', 'Duration']}

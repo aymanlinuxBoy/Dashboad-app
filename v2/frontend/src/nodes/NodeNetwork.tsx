@@ -1,3 +1,4 @@
+import { useCapabilities } from '../capabilities'
 import { MetricsSection } from '../shared/MetricsTable'
 import { useQuery } from '@tanstack/react-query'
 import { getJson } from '../api'
@@ -20,15 +21,16 @@ const yesNo = (value: boolean | null) => value == null ? '—' : value ? 'Yes' :
 const upDown = (value: boolean | null) => value == null ? '—' : value ? 'Up' : 'Down'
 
 export default function NodeNetwork() {
+  const { cluster } = useCapabilities()
   const query = useQuery({
-    queryKey: ['node-network'],
-    queryFn: () => getJson<NetworkReport>('/api/node-network'),
+    queryKey: ['node-network', cluster],
+    queryFn: () => getJson<NetworkReport>('/api/node-network', { cluster }),
     refetchInterval: 30_000,
   })
 
   return <section className="panel">
     <h2>Node network</h2>
-    <p>Downstream (GPU) nodes, from Prometheus. Throughput is the 5-minute average.</p>
+    <p>Node metrics from Prometheus. Throughput is the 5-minute average.</p>
     {query.isPending && <p>Loading node network metrics…</p>}
     {query.isError && <p className="error" role="alert">{query.error.message}</p>}
     {query.data && <>

@@ -1,0 +1,6 @@
+{
+  "clusters": {
+    "ocp-compute": { "namespaces": { "default": true, "kube-system": true } },
+    "ocp-mgmt": { "namespaces": { "monitoring": true, "kube-system": true } }
+  }
+}

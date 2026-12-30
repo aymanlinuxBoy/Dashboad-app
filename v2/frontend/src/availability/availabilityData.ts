@@ -38,8 +38,8 @@ export function nodeRingUp(node: NodeTotals, down: boolean) {
 }
 
 export function summarizeCluster(cluster: Cluster, data: Report | undefined, kube: KubeSnapshot | undefined,
-  error?: string, kubeError?: string) {
-  const title = cluster === 'downstream' ? 'GPU cluster (downstream)' : 'Control plane (upstream)'
+  error?: string, kubeError?: string, label?: string) {
+  const title = label ?? (cluster === 'downstream' ? 'GPU cluster (downstream)' : 'Control plane (upstream)')
   const statusError = kubeError || kube?.errors?.nodes
   // React Query can retain the previous snapshot when a refresh fails.
   const readiness = new Map<string, ReturnType<typeof nodeReadiness>>()

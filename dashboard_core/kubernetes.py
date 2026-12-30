@@ -9,7 +9,7 @@ from urllib.parse import quote, urlencode
 from .availability import collect_availability
 from .cache import StaleCache
 from .config import KUBECTL_WORKERS
-from .kube_types import K8S_NAME, KubeError, qty
+from .kube_types import K8S_NAME, Endpoints, KubeError, qty
 from .storage import collect_storage
 from .workload_health import collect_workload_health
 
@@ -21,8 +21,9 @@ class Kube(StaleCache):
     """Read-only Kubernetes access through the user's kubectl and kubeconfig.
     Only 'get' calls are made; access is limited by the kubeconfig's RBAC."""
 
-    def __init__(self, kubectl, context):
+    def __init__(self, kubectl, context, endpoints=None):
         self.kubectl, self.context = kubectl, context
+        self.endpoints = endpoints or Endpoints()
         self._init_cache()
 
     def _run(self, args):
@@ -71,7 +72,7 @@ class Kube(StaleCache):
     def _gpu_devices_now(self):
         errors, devices = {}, {}
         try:
-            pods = self._run(['get', 'pods', '-n', 'gpu-operator', '-l', 'app=nvidia-dcgm-exporter',
+            pods = self._run(['get', 'pods', '-n', self.endpoints.dcgm_namespace, '-l', self.endpoints.dcgm_selector,
                               '-o', 'json']).get('items', [])
         except KubeError as e:
             pods, errors['exporters'] = [], str(e)
@@ -79,7 +80,8 @@ class Kube(StaleCache):
         def read_exporter(pod):
             name, node = pod['metadata']['name'], pod.get('spec', {}).get('nodeName')
             try:
-                text = self._raw_text('/api/v1/namespaces/gpu-operator/pods/%s:9400/proxy/metrics' % name)
+                text = self._raw_text('/api/v1/namespaces/%s/pods/%s:%d/proxy/metrics' % (
+                    self.endpoints.dcgm_namespace, name, self.endpoints.dcgm_port))
                 return node, text, None
             except KubeError as e:
                 return node or name, None, str(e)
@@ -120,18 +122,13 @@ class Kube(StaleCache):
             if labels.get('namespace'):
                 dev['namespace'] = labels['namespace']
 
-    PROM_QUERY = ('/api/v1/namespaces/monitoring/services/'
-                  'kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?query=')
-
     def _prom(self, expr):
         """Instant query through the Prometheus service proxy (read-only GET)."""
-        body = json.loads(self._raw_text(self.PROM_QUERY + quote(expr, safe='')))
+        body = json.loads(self._raw_text(self.endpoints.prometheus.proxy('/api/v1/query?query=') + quote(expr, safe='')))
         if body.get('status') != 'success':
             raise KubeError('Prometheus query failed')
         return body['data']['result']
 
-    PROM_RANGE = ('/api/v1/namespaces/monitoring/services/'
-                  'kube-prometheus-stack-prometheus:9090/proxy/api/v1/query_range?')
     # kube-state-metrics: 1 while the node's Ready condition is true, 0 otherwise.
     READY_EXPR = 'kube_node_status_condition{condition="Ready",status="true"}'
     RETENTION_UNITS = {'ms': 0.001, 's': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800, 'y': 31536000}
@@ -139,14 +136,14 @@ class Kube(StaleCache):
     def _prom_range(self, expr, start, end, step):
         """Range query through the Prometheus service proxy (read-only GET)."""
         q = urlencode({'query': expr, 'start': '%.0f' % start, 'end': '%.0f' % end, 'step': step})
-        body = json.loads(self._raw_text(self.PROM_RANGE + q))
+        body = json.loads(self._raw_text(self.endpoints.prometheus.proxy('/api/v1/query_range?') + q))
         if body.get('status') != 'success':
             raise KubeError('Prometheus range query failed')
         return body['data']['result']
 
     def _prom_retention_seconds(self):
         """Retention of the monitoring Prometheus, e.g. '10d' -> 864000. None if unknown."""
-        items = self._run(['get', 'prometheus', '-n', 'monitoring', '-o', 'json']).get('items', [])
+        items = self._run(['get', 'prometheus', '-n', self.endpoints.prometheus.namespace, '-o', 'json']).get('items', [])
         raw = (items[0].get('spec', {}) if items else {}).get('retention')
         m = re.fullmatch(r'(\d+)(ms|[smhdwy])', raw or '')
         return int(m.group(1)) * self.RETENTION_UNITS[m.group(2)] if m else None

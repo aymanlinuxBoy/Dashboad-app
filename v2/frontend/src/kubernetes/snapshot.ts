@@ -18,11 +18,11 @@ export type Snapshot = {
 export function snapshotOptions(cluster: Cluster) {
   return queryOptions({
     queryKey: ['kubernetes', cluster],
-    queryFn: () => getJson<Snapshot>('/api/kubernetes', { cluster }),
+    queryFn: ({ signal }) => getJson<Snapshot>('/api/kubernetes', { cluster }, signal),
     staleTime: 20_000,
   })
 }
 
-export function useSnapshot(cluster: Cluster) {
-  return useQuery(snapshotOptions(cluster))
+export function useSnapshot(cluster: Cluster, enabled = true) {
+  return useQuery({ ...snapshotOptions(cluster), enabled })
 }

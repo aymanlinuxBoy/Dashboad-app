@@ -87,7 +87,10 @@ def kubernetes_router(state: State) -> APIRouter:
         if view is None:
             return error_response(400, 'Unknown cluster.')
         try:
-            return json_response(200, state.kube_views[view].snapshot())
+            data = state.kube_views[view].snapshot()
+            if state.dynamic:
+                data = {**data, 'context': view}
+            return json_response(200, data)
         except Exception:
             return error_response(502, 'Kubernetes data unavailable. Check kubectl and the context.')
 
@@ -110,6 +113,7 @@ def kubernetes_router(state: State) -> APIRouter:
             cfg = state.dash_config
             enabled = cfg.namespaces(view)  # reads the config first, so cfg.error is current
             data = state.kube_views[view].workloads_health(enabled, cfg.thresholds())
+            data = dict(data)
             data['configError'] = cfg.error or (
                 None if enabled else 'No namespaces are enabled for the %s cluster in the config file.' % view)
             return json_response(200, data)

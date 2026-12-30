@@ -99,7 +99,7 @@ To deploy one dashboard manually, open **Actions**, select its workflow below, c
 | Workflow | App-specific changes that deploy on `main` | Docker Hub image | ConfigMap |
 | --- | --- | --- | --- |
 | [runai-dashboard](.github/workflows/runai-dashboard.yml) | `app-v2.py`, `index.html`, `Dockerfile`, manifests 06–08 | `aimocont2020/dashboard-runai` | `dashboard-config` |
-| [dashboard-v2](.github/workflows/dashboard-v2.yml) | React frontend, FastAPI code or runtime dependencies, `Dockerfile.v2`, manifests 10–13 | `aimocont2020/dashboard-v2` | `dashboard-v2-config` |
+| [dashboard-v2](.github/workflows/dashboard-v2.yml) | React frontend, FastAPI code or runtime dependencies, AI Production profile or workload settings, `Dockerfile.v2`, manifests 10–13 | `aimocont2020/dashboard-v2` | `dashboard-v2-profile` |
 
 Both images use `dashboard_core/`, `entrypoint.sh`, `config/dashboard.json`, and the build context defined by
 `.dockerignore`. Changing any of these on `main` starts both workflows independently. A pull request
@@ -145,7 +145,8 @@ Select a project's GPU workload count to filter by project, or a pod name to ins
 Runs next to the original `runai-dashboard` and reuses its ServiceAccount, RBAC and provider credentials.
 Create the `dashboard-v2-login` Secret as described in [11-deployment.yaml](deploy/k8s/v2/11-deployment.yaml)
 before the first deployment. For a manual installation outside GitHub Actions, also create
-[`dashboard-v2-config`](config/README.md) before applying the Deployment.
+[`dashboard-v2-profile`](config/README.md) before applying the Deployment. The deployment uses
+the same [AI Production profile](v2/backend/examples/ai-production.yaml) and namespace checks as the local preview.
 
 ```
 docker buildx build --platform linux/amd64,linux/arm64 -f Dockerfile.v2 \

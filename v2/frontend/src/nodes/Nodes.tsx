@@ -1,3 +1,4 @@
+import { useCapabilities } from '../capabilities'
 import { useState } from 'react'
 import { Boxes } from 'lucide-react'
 import { MetricsTable } from '../shared/MetricsTable'
@@ -7,6 +8,7 @@ import NodeInventory from './NodeInventoryTable'
 import NodeAlertForm from './NodeAlertForm'
 
 export default function Nodes() {
+  const { environment, cluster, rules } = useCapabilities()
   const metrics = useMetrics()
   const inventory = metrics.data?.sections.gpuNodes
   const inventoryError = metrics.error?.message || metrics.data?.errors.gpuNodes
@@ -21,11 +23,11 @@ export default function Nodes() {
   return <section className="panel">
     <header>
       <div className="node-name"><h2>Nodes</h2>
-        <span className="context-label"><Boxes size={14}/>{snapshot.data?.context || 'downstream'}</span>
+        <span className="context-label"><Boxes size={14}/>{environment?.clusters[cluster] || snapshot.data?.context || 'downstream'}</span>
       </div>
       {snapshot.data && <span className="updated">Kubernetes · Updated {new Date(snapshot.data.updatedAt).toLocaleTimeString()} · Auto-refresh 30s</span>}
     </header>
-    <NodeInventory snapshot={snapshot} onAlert={setSelected}/>
+    <NodeInventory snapshot={snapshot} onAlert={rules ? setSelected : undefined}/>
     {selected && <NodeAlertForm key={selected} node={selected} onClose={() => setSelected(null)} />}
     {metrics.isLoading && <p className="muted" role="status">Loading Run:ai GPU inventory…</p>}
     {inventoryError && <p className="banner" role="status">

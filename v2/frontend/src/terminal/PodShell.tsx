@@ -1,3 +1,5 @@
+import { useCapabilities } from '../capabilities'
+import ClusterOptions from '../shared/ClusterOptions'
 import { useNamespaces } from '../kubernetes/useNamespaces'
 import { useEffect, useRef, useState } from 'react'
 import { Terminal as XTerm } from '@xterm/xterm'
@@ -11,7 +13,8 @@ type Session = { ws: WebSocket; term: XTerm; observer: ResizeObserver }
 // Proof of concept: an interactive shell inside one pod, over a WebSocket (api/pod_shell.py).
 // Everything typed runs in that container. The backend applies the Origin, name and session limits.
 export default function PodShell() {
-  const [cluster, setCluster] = useState<Cluster>('downstream')
+  const { cluster: active, localPicker } = useCapabilities()
+  const [cluster, setCluster] = useState<Cluster>(active)
   const [namespace, setNamespace] = useState('')
   const [pod, setPod] = useState('')
   const [container, setContainer] = useState('')
@@ -83,10 +86,9 @@ export default function PodShell() {
     <p role="note"><strong>Live shell.</strong> Anything typed runs inside the chosen container, with that container's
       permissions. Disconnect when finished. Sessions end after 15 minutes without input or after 1 hour.</p>
     <form className="controls" onSubmit={e => { e.preventDefault(); if (ready && !live) connect() }}>
-      <label>Cluster <select value={cluster} disabled={live} onChange={e => { setCluster(e.target.value as Cluster); setNamespace('') }}>
-        <option value="downstream">GPU cluster (downstream)</option>
-        <option value="upstream">Control plane (upstream)</option>
-      </select></label>
+      {localPicker && <label>Cluster <select value={cluster} disabled={live} onChange={e => { setCluster(e.target.value as Cluster); setNamespace('') }}>
+        <ClusterOptions/>
+      </select></label>}
       <label>Namespace <select value={namespace} disabled={live} onChange={e => setNamespace(e.target.value)}>
         <option value="">Choose a namespace</option>
         {namespaces.data?.namespaces.map(n => <option key={n} value={n}>{n}</option>)}

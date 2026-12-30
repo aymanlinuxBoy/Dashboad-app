@@ -1,0 +1,27 @@
+# One installation per file. Replace the example contexts before connecting.
+version: 1
+environment:
+  id: ai-production
+  name: AI Production
+  location: on-premises
+  platform: kubernetes
+defaultCluster: workers
+clusters:
+  - id: workers
+    name: GPU workers
+    role: compute
+    context: downstream
+    lokiStream: downstream
+  - id: control
+    name: Management
+    role: management
+    context: upstream
+    lokiStream: local
+integrations:
+  alertmanager: true
+  runai:
+    enabled: true
+    baseUrl: https://runai.example.invalid
+  gpu: dcgm
+  availability: prometheus
+  lokiContext: upstream

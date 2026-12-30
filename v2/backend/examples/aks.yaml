@@ -1,0 +1,25 @@
+# Starter profile for Azure AKS. Copy beside its workloads file, replace the contexts, then run
+#   python -m api --environment-config aks.yaml --check-config
+# Contexts are kubeconfig context names. Cloud sign-in happens in the kubeconfig (exec plugin), not here.
+version: 2
+environment:
+  id: aks
+  name: Azure AKS
+  location: Azure westeurope
+  platform: kubernetes
+
+defaultCluster: aks-compute
+clusters:
+  - id: aks-compute
+    name: Compute
+    context: "ai-compute-aks"
+    gpu: dcgm
+  - id: aks-mgmt
+    name: Management
+    context: "platform-aks"
+
+integrations:
+  availability: prometheus
+  alertmanager: true
+
+workloadConfig: aks-workloads.json

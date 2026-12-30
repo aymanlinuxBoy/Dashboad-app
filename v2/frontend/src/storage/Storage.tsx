@@ -1,3 +1,5 @@
+import { useCapabilities } from '../capabilities'
+import ClusterOptions from '../shared/ClusterOptions'
 import { MetricsSection } from '../shared/MetricsTable'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -59,16 +61,16 @@ function Report({ data }: { data: StorageReport }) {
 }
 
 export default function Storage() {
-  const [cluster, setCluster] = useState<Cluster>('downstream')
+  const { cluster: active, localPicker } = useCapabilities()
+  const [cluster, setCluster] = useState<Cluster>(active)
   const query = useQuery({
     queryKey: ['storage', cluster],
     queryFn: () => getJson<StorageReport>('/api/storage', { cluster }),
   })
   return <section className="panel">
-    <h2>Storage and network</h2><div className="controls"><label>Cluster <select value={cluster} onChange={e => setCluster(e.target.value as Cluster)}>
-      <option value="downstream">GPU cluster (downstream)</option>
-      <option value="upstream">Control plane (upstream)</option>
-    </select></label></div>
+    <h2>Storage and network</h2>{localPicker && <div className="controls"><label>Cluster <select value={cluster} onChange={e => setCluster(e.target.value as Cluster)}>
+      <ClusterOptions/>
+    </select></label></div>}
     {query.isPending && <p>Loading storage metrics…</p>}
     {query.isError && <p className="error" role="alert">{query.error.message}</p>}
     {query.data && <Report data={query.data} />}

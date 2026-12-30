@@ -1,3 +1,4 @@
+import { useCapabilities } from '../capabilities'
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { sendJson } from '../api'
@@ -12,6 +13,8 @@ const METRICS = [
 ]
 
 export default function NodeAlertForm({ node, onClose }: { node: string; onClose: () => void }) {
+  const { cluster } = useCapabilities()
+  const target = '?cluster=' + encodeURIComponent(cluster)
   const queryClient = useQueryClient()
   const [metric, setMetric] = useState('cpu')
   const [operator, setOperator] = useState('>')
@@ -45,15 +48,15 @@ export default function NodeAlertForm({ node, onClose }: { node: string; onClose
   })
 
   const preview = useMutation({
-    mutationFn: () => sendJson<{ preview: Preview }>('POST', '/api/node-alerts', { ...body(), preview: true }),
+    mutationFn: () => sendJson<{ preview: Preview }>('POST', '/api/node-alerts' + target, { ...body(), preview: true }),
     onSuccess: () => setCreated(''),
   })
 
   const create = useMutation({
-    mutationFn: () => sendJson<{ created: string }>('POST', '/api/node-alerts', { ...body(), preview: false }),
+    mutationFn: () => sendJson<{ created: string }>('POST', '/api/node-alerts' + target, { ...body(), preview: false }),
     onSuccess: (data) => {
       setCreated(data.created)
-      queryClient.invalidateQueries({ queryKey: ['alert-rules'] })
+      queryClient.invalidateQueries({ queryKey: ['alert-rules', cluster] })
     },
   })
 

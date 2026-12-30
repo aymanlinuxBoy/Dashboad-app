@@ -1,0 +1,27 @@
+{
+  "clusters": {
+    "downstream": {
+      "namespaces": {
+        "runai": true,
+        "gpu-operator": true,
+        "monitoring": true,
+        "mpi-operator": false,
+        "csi-wekafs": false,
+        "weka-operator-system": false,
+        "s3-lb": false
+      }
+    },
+    "upstream": {
+      "namespaces": {
+        "monitoring": true,
+        "logging": true,
+        "longhorn-system": true
+      }
+    }
+  },
+  "thresholds": {
+    "notReadyMinutes": 5,
+    "recentRestartWindowMinutes": 60,
+    "restartWarnAt": 3
+  }
+}

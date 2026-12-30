@@ -1,0 +1,22 @@
+# Public IDs select clusters in the UI. Contexts are private kubeconfig aliases.
+version: 2
+environment:
+  id: aws-prod
+  name: AWS Production
+  location: AWS
+  platform: kubernetes
+
+defaultCluster: eks-ai
+clusters:
+  - id: eks-ai
+    name: AI Production
+    context: aws-prod-1
+    gpu: dcgm
+  - id: eks-apps
+    name: Applications
+    context: aws-prod-2
+  - id: eks-infra
+    name: Infrastructure
+    context: aws-prod-3
+
+workloadConfig: aws-prod-workloads.json

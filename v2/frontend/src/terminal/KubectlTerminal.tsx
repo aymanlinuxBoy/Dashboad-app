@@ -1,3 +1,5 @@
+import { useCapabilities } from '../capabilities'
+import ClusterOptions from '../shared/ClusterOptions'
 import { useNamespaces } from '../kubernetes/useNamespaces'
 import { useEffect, useRef } from 'react'
 import { Terminal } from '@xterm/xterm'
@@ -12,10 +14,11 @@ import {
 // The session itself lives in terminalSession.ts, so leaving this tab does not end it or erase the
 // screen. This component only shows the screen and holds the controls.
 export default function KubectlTerminal() {
+  const { cluster, localPicker, dynamic } = useCapabilities()
   const state = useTerminalSnapshot()
   const hostRef = useRef<HTMLDivElement>(null)
 
-  const namespaces = useNamespaces(state.cluster)
+  const namespaces = useNamespaces(dynamic ? cluster : state.cluster)
 
   // Coming back to the tab: put the existing screen back on the page.
   useEffect(() => { if (hostRef.current) return attachTerminal(hostRef.current) }, [])
@@ -34,11 +37,10 @@ export default function KubectlTerminal() {
         connectTerminal(hostRef.current, new Terminal({ cursorBlink: true, convertEol: true, fontSize: 13, scrollback: 5000 }), new FitAddon())
       }
     }}>
-      <label>Cluster <select value={state.cluster} disabled={live}
+      {localPicker && <label>Cluster <select value={state.cluster} disabled={live}
         onChange={e => chooseTarget(e.target.value as Cluster, '')}>
-        <option value="downstream">GPU cluster (downstream)</option>
-        <option value="upstream">Control plane (upstream)</option>
-      </select></label>
+        <ClusterOptions/>
+      </select></label>}
       <label>Namespace <select value={state.namespace} disabled={live}
         onChange={e => chooseTarget(state.cluster, e.target.value)}>
         <option value="">Choose a namespace</option>

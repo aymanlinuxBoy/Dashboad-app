@@ -5,7 +5,7 @@ import type { useSnapshot } from '../kubernetes/snapshot'
 
 export default function NodeInventory({ snapshot, onAlert }: {
   snapshot: ReturnType<typeof useSnapshot>
-  onAlert: (node: string) => void
+  onAlert?: (node: string) => void
 }) {
   if (snapshot.isPending) return <p role="status">Loading Kubernetes nodes…</p>
   if (snapshot.isError) return <p role="alert">Kubernetes inventory unavailable. {snapshot.error.message}</p>
@@ -23,7 +23,7 @@ export default function NodeInventory({ snapshot, onAlert }: {
     {errors.pods && <p className="banner" role="status">Pod counts unavailable. {errors.pods}</p>}
     <div className="table-wrap"><table aria-label="Node inventory">
       <thead><tr>
-        <th>Node</th><th>Readiness</th><th>CPU</th><th>Memory</th><th>Pods</th><th>Allocatable GPUs</th><th>Alerts</th>
+        <th>Node</th><th>Readiness</th><th>CPU</th><th>Memory</th><th>Pods</th><th>Allocatable GPUs</th>{onAlert && <th>Alerts</th>}
       </tr></thead>
       <tbody>{nodes.map(n => <tr key={n.name}>
         <td><span className="node-name"><Server size={15}/>{n.name}</span></td>
@@ -34,7 +34,7 @@ export default function NodeInventory({ snapshot, onAlert }: {
         <td><Usage value={n.memPct} color="var(--violet)"/></td>
         <td>{n.pods ?? '—'} <span className="muted">/ {n.maxPods || '—'}</span></td>
         <td>{n.gpus ?? '—'}{n.gpuProduct && <span className="muted"> · {n.gpuProduct}</span>}</td>
-        <td><button type="button" aria-label={'Set alerts for ' + n.name} onClick={() => onAlert(n.name)}>Set alert</button></td>
+        {onAlert && <td><button type="button" aria-label={'Set alerts for ' + n.name} onClick={() => onAlert(n.name)}>Set alert</button></td>}
       </tr>)}</tbody>
     </table></div>
   </>

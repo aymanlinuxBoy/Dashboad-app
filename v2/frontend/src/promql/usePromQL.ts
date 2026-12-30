@@ -1,3 +1,4 @@
+import { useCapabilities } from '../capabilities'
 import { useDataSources } from './useDataSources'
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -27,8 +28,9 @@ export function usePromQuery(input: QueryInput | null) {
 }
 
 export function usePromQL() {
+  const { environment, clusters, cluster, dynamic, targets } = useCapabilities()
   const sources = useDataSources()
-  const [sourceId, setSourceId] = useState('')
+  const [sourceId, setSourceId] = useState(dynamic ? 'cluster-' + cluster : '')
   const [expr, setExpr] = useState('up')
   const [minutes, setMinutes] = useState(60)
   const [title, setTitle] = useState('')
@@ -47,8 +49,13 @@ export function usePromQL() {
 
   const choices = [
     ...(sources.data?.sources ?? []),
-    { id: 'cluster-downstream', name: 'Downstream · Prometheus' },
-    { id: 'cluster-upstream', name: 'Upstream · Prometheus' },
+    ...clusters.filter(key => {
+      const target = Object.hasOwn(targets, key) ? targets[key] : undefined
+      return !target || target.platform === 'Slurm' || target.platform === 'Bare metal' || target.capabilities.includes('Prometheus')
+    }).map(key => ({
+      id: 'cluster-' + key,
+      name: (environment?.clusters[key] ?? (key === 'downstream' ? 'Downstream' : 'Upstream')) + ' · Prometheus',
+    })),
   ]
   const chosen = choices.find(s => s.id === sourceId) ?? choices[0] ?? null
   const runnable = chosen !== null && expr.trim().length > 0

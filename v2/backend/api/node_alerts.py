@@ -8,6 +8,7 @@ import json
 import re
 
 from api.alert_rules import RuleError, validate
+from dashboard_core.kube_types import endpoints_of
 
 METRICS = {
     # key: (label used in the alert name, text shown in the UI)
@@ -21,9 +22,7 @@ NODE_RE = re.compile(r'^[a-z0-9]([a-z0-9.-]{0,60}[a-z0-9])?$')
 
 def node_instances(kube):
     """Map node names to the exporter instances used in PromQL."""
-    data = json.loads(kube._raw_text(
-        '/api/v1/namespaces/monitoring/services/kube-prometheus-stack-prometheus:9090/proxy/api/v1/query?'
-        + 'query=node_uname_info'))
+    data = json.loads(kube._raw_text(endpoints_of(kube).prometheus.proxy('/api/v1/query?') + 'query=node_uname_info'))
     out = {}
     for r in data.get('data', {}).get('result', []):
         name = r['metric'].get('nodename')

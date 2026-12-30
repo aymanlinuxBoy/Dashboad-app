@@ -12,10 +12,10 @@ import json
 import re
 import subprocess
 
-NAMESPACE = 'monitoring'
+from dashboard_core.kube_types import Endpoints, endpoints_of
+
 MANAGED_LABEL = 'app.kubernetes.io/managed-by'
 MANAGED_VALUE = 'runai-dashboard'
-RELEASE_LABEL = {'release': 'kube-prometheus-stack'}
 MAX_RULES = 50
 # Set on every rule the dashboard creates, so Alertmanager can route warnings from these rules only.
 ORIGIN_LABEL = 'origin'
@@ -25,8 +25,6 @@ ALERT_RE = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,60}$')
 DURATION_RE = re.compile(r'^([0-9]{1,4})(s|m|h)$')
 EXPR_MAX = 500
 SUMMARY_MAX = 200
-RULES_PATH = ('/api/v1/namespaces/monitoring/services/'
-              'kube-prometheus-stack-prometheus:9090/proxy/api/v1/rules')
 
 
 class RuleError(ValueError):
@@ -83,15 +81,16 @@ def object_name(alert):
     return ('dash-' + slug)[:63].rstrip('-')
 
 
-def build_object(fields):
+def build_object(fields, endpoints=None):
+    endpoints = endpoints or Endpoints()
     name = object_name(fields['alert'])
     return {
         'apiVersion': 'monitoring.coreos.com/v1',
         'kind': 'PrometheusRule',
         'metadata': {
             'name': name,
-            'namespace': NAMESPACE,
-            'labels': dict(RELEASE_LABEL, **{MANAGED_LABEL: MANAGED_VALUE}),
+            'namespace': endpoints.rule_namespace,
+            'labels': dict({'release': endpoints.rule_release}, **{MANAGED_LABEL: MANAGED_VALUE}),
         },
         'spec': {'groups': [{
             'name': name,
@@ -128,9 +127,10 @@ def _alerts_in(items):
 class RuleWriter:
     """Talks to kubectl. `run(args, stdin=None)` returns (returncode, stdout, stderr)."""
 
-    def __init__(self, kubectl, context, run=None):
+    def __init__(self, kubectl, context, run=None, endpoints=None):
         self.kubectl = kubectl
         self.context = context
+        self.endpoints = endpoints or Endpoints()
         self._run = run or self._kubectl
 
     def _kubectl(self, args, stdin=None):
@@ -142,7 +142,7 @@ class RuleWriter:
         return p.returncode, p.stdout, p.stderr
 
     def _managed_items(self):
-        code, out, _ = self._run(['get', 'prometheusrules', '-n', NAMESPACE,
+        code, out, _ = self._run(['get', 'prometheusrules', '-n', self.endpoints.rule_namespace,
                                   '-l', '%s=%s' % (MANAGED_LABEL, MANAGED_VALUE), '-o', 'json'])
         if code != 0:
             raise RuleError('Could not read alert rules. Check the dashboard ServiceAccount permissions.')
@@ -158,7 +158,7 @@ class RuleWriter:
             raise RuleError('The dashboard already manages %d alert rules. Delete one first.' % MAX_RULES)
         if any(row['alert'] == fields['alert'] for row in _alerts_in(items)):
             raise RuleError('An alert named %s already exists.' % fields['alert'])
-        obj = build_object(fields)
+        obj = build_object(fields, self.endpoints)
         code, _, _ = self._run(['create', '-f', '-'], stdin=json.dumps(obj))
         if code != 0:
             raise RuleError('Could not create the alert rule. Check the expression and the dashboard permissions.')
@@ -167,13 +167,13 @@ class RuleWriter:
     def delete(self, alert):
         """Deletes the rule only if its object carries the managed-by label."""
         name = object_name(alert)
-        code, out, _ = self._run(['get', 'prometheusrule', name, '-n', NAMESPACE, '-o', 'json'])
+        code, out, _ = self._run(['get', 'prometheusrule', name, '-n', self.endpoints.rule_namespace, '-o', 'json'])
         if code != 0:
             raise RuleError('Alert rule not found.')
         labels = (json.loads(out).get('metadata') or {}).get('labels') or {}
         if labels.get(MANAGED_LABEL) != MANAGED_VALUE:
             raise RuleError('This rule was not created by the dashboard, so it is not changed here.')
-        code, _, _ = self._run(['delete', 'prometheusrule', name, '-n', NAMESPACE, '--wait=false'])
+        code, _, _ = self._run(['delete', 'prometheusrule', name, '-n', self.endpoints.rule_namespace, '--wait=false'])
         if code != 0:
             raise RuleError('Could not delete the alert rule.')
 
@@ -194,7 +194,7 @@ def add_health(rows, prometheus_rules):
 
 
 def writer_for(kube):
-    return RuleWriter(kube.kubectl, kube.context)
+    return RuleWriter(kube.kubectl, kube.context, endpoints=endpoints_of(kube))
 
 
 def list_with_health(kube):
@@ -202,7 +202,7 @@ def list_with_health(kube):
     rows = writer_for(kube).list()
     errors = {}
     try:
-        prom = json.loads(kube._raw_text(RULES_PATH)).get('data', {})
+        prom = json.loads(kube._raw_text(endpoints_of(kube).prometheus.proxy('/api/v1/rules'))).get('data', {})
         rows = add_health(rows, prom)
     except Exception:
         errors['health'] = 'Prometheus rule status is not reachable. Rules are listed without state.'

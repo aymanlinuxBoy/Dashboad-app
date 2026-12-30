@@ -1,0 +1,152 @@
+dialog.administration {
+  width:min(1110px,95vw); height:min(730px,90dvh); max-height:95dvh; padding:0;
+  overflow:hidden; font-size:13px; --inset:clamp(22px,2.5vw,34px);
+}
+.administration[open] { display:grid; grid-template-columns:222px minmax(0,1fr); grid-template-rows:60px minmax(0,1fr) }
+.administration.single-page { grid-template-columns:minmax(0,1fr); width:min(920px,95vw) }
+.administration::backdrop { background:#07112675; backdrop-filter:blur(4px) }
+.settings-top { grid-column:1/-1; padding:0 16px 0 24px; border-bottom:1px solid var(--border) }
+.settings-top h2,.settings-admin,.settings-heading h3,.settings-actions,.admin-notice,.administration footer,
+.settings-filters,.admin-roles strong,.scope-title,.account-name,.site-title,.target-actions,.settings-pagination {
+  display:flex; gap:9px; align-items:center
+}
+.settings-top h2 { font-size:18px; letter-spacing:-.03em; gap:11px }
+.settings-top h2 svg { color:var(--accent) }
+.settings-admin { margin-left:auto; padding-right:17px; border-right:1px solid var(--border); color:var(--muted); font-size:12px; gap:6px }
+.settings-top button.icon { font-size:24px; font-weight:400 }
+.settings-nav { background:var(--rail); border-right:1px solid var(--border); padding:0 13px 22px }
+.settings-nav button { padding:9px 11px; gap:10px; font-size:13px }
+.settings-nav button[aria-current] { opacity:1 }
+.settings-nav button[aria-current] svg { color:inherit }
+.settings-group { color:var(--muted); padding:26px 11px 8px; text-transform:uppercase; font-size:10.5px; font-weight:650; letter-spacing:.085em }
+.settings-content { padding:var(--inset); min-width:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin }
+.settings-heading { display:flex; justify-content:space-between; gap:14px; align-items:flex-start; flex-wrap:wrap; margin-bottom:24px }
+.settings-heading h3 { font-weight:660; margin:0; font-size:23px; line-height:1.25; letter-spacing:-.035em }
+.settings-heading p,.administration fieldset>p:not([role]) { color:var(--muted); margin:6px 0 0; line-height:1.55 }
+.settings-actions { flex-wrap:wrap; padding-top:2px }
+.settings-count,.role-tag,.platform-type,.administration small.me {
+  display:inline-flex; align-items:center; font-size:12px; font-weight:550; gap:5px; padding:3px 8px;
+  border-radius:6px; color:var(--secondary); background:var(--chip); letter-spacing:0
+}
+.settings-count { border-radius:12px; min-width:23px; justify-content:center }
+.settings-filters { margin-bottom:14px; flex-wrap:wrap }
+.settings-filters label { flex:1; min-width:min(200px,100%); position:relative }
+.settings-filters input { width:100%; padding-left:34px }
+.settings-filters label svg { position:absolute; color:var(--muted); left:11px; top:10px }
+.settings-filters input,.settings-filters select,.settings-filters button.icon { height:36px }
+.settings-filters button.icon { border:1px solid var(--border); width:36px }
+.settings-empty { text-align:center; padding:48px 8px; display:grid; place-items:center; gap:8px; color:var(--muted); border:1px dashed var(--border); border-radius:9px }
+.administration small { color:var(--muted); font-size:12px; display:block; font-weight:400 }
+.administration strong,.administration small,.administration summary,.administration .scope-title { overflow-wrap:anywhere }
+.administration .table-wrap { margin-top:0 }
+.users-table th:last-child,.users-table td:last-child { text-align:right }
+.users-table td { white-space:normal; padding-block:14px }
+.users-table td:first-child { width:32% }
+.users-table td:nth-child(3) { width:24% }
+.account-name { gap:11px }
+.account-name .avatar { flex:none; width:34px; height:34px }
+.account-name>div { min-width:0 }
+.administration small.me { font-size:10.5px; padding:1px 5px; margin-left:6px }
+.role-tag.admin { color:var(--accent); background:var(--active) }
+.role-tag.write { color:var(--info); background:color-mix(in srgb,currentColor 9%,var(--panel)) }
+.account-state { display:inline-flex; align-items:center; color:var(--muted); gap:7px; font-size:12px; font-weight:530 }
+.account-state::before { content:""; width:7px; height:7px; background:currentColor; border-radius:50% }
+.account-state.enabled,.permission-table .lucide-check,.admin-notice { color:var(--ok) }
+.access-list summary,.cluster-row summary { color:var(--accent); font-weight:540 }
+.access-list small,.cluster-row details small { margin-top:6px }
+.settings-pagination { justify-content:flex-end; padding:10px 14px; color:var(--muted); font-size:12px; border-top:1px solid var(--border); background:var(--rail) }
+.permission-table table :is(td,th):not(:first-child) { text-align:center; width:14% }
+.permission-table tbody th { background:none; border-top:1px solid var(--border); color:var(--secondary); font-weight:460; font-size:13px; white-space:normal }
+.permission-table td svg { vertical-align:middle; color:var(--muted) }
+.permission-table td .lucide-check { stroke-width:2.5; color:var(--ok) }
+.settings-content h4 { font-size:14px; margin:24px 0 6px }
+.settings-content h4~p { margin-block:5px }
+
+.administration form .settings-heading { border-bottom:1px solid var(--border); padding-bottom:18px; margin-bottom:20px }
+.administration form { margin-bottom:calc(-1 * var(--inset)) }
+.administration fieldset { border:0; padding:0; margin:0 0 20px; min-width:0 }
+.settings-content { scroll-padding-bottom:78px }
+.administration label,.administration legend { font-weight:550; font-size:13px }
+.administration legend { padding:0; margin-bottom:10px; font-size:15px; font-weight:630; letter-spacing:-.015em }
+.admin-fields,.admin-roles { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px }
+.admin-fields label { color:var(--secondary); min-width:0 }
+.admin-fields :is(select,input) { display:block; width:100%; margin-top:5px; height:38px; font-weight:410 }
+.admin-roles { grid-template-columns:repeat(3,minmax(0,1fr)); gap:9px }
+.admin-roles label { display:block; padding:13px; border-radius:9px; border:1px solid var(--border); cursor:pointer }
+.admin-roles label:has(:checked) { background:var(--active); border-color:var(--accent); color:var(--accent) }
+.admin-roles label:has(:disabled) { cursor:not-allowed; opacity:.65 }
+.admin-roles span { display:block; margin-top:5px; font-size:12px; color:var(--secondary); font-weight:400 }
+.admin-roles input { float:right; margin:3px 0; accent-color:var(--blue) }
+.administration footer { position:sticky; bottom:calc(-1 * var(--inset)); padding:15px var(--inset); justify-content:flex-end;
+  margin:22px calc(-1 * var(--inset)) 0; border-top:1px solid var(--border); background:var(--panel) }
+.administration footer button.disable-user { color:white; border-color:#b9243b; background:#b9243b }
+.admin-scope section,.registry-site { border:1px solid var(--border); border-radius:10px; margin-top:12px; overflow:hidden }
+.admin-scope legend { margin-bottom:0 }
+.scope-title,.admin-scope label { padding:9px 14px }
+.scope-title,.site-title { background:var(--bg) }
+.scope-title { flex-wrap:wrap }
+.admin-scope label { display:flex; align-items:center; justify-content:space-between; gap:10px; border-top:1px solid var(--border); overflow-wrap:anywhere }
+.admin-scope select { width:128px; flex-shrink:0; padding:5px 8px }
+.admin-notice { padding:11px 14px; background:color-mix(in srgb,currentColor 7%,var(--panel)); border-radius:8px; margin-bottom:14px }
+.registry fieldset>.link { margin-top:6px }
+.site-title { padding:14px 16px; gap:12px }
+.site-title>div { flex:1; min-width:0; font-size:14px }
+.site-title button,.target-actions button { font-size:12px; padding:6px 10px; flex:none }
+.site-symbol { background:var(--panel); color:var(--accent); width:36px; height:36px; border:1px solid var(--border); border-radius:9px; display:grid; place-items:center }
+.cluster-row { display:grid; grid-template-columns:auto minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.1fr) auto; align-items:center; gap:12px;
+  padding:13px 16px 13px 26px; border-top:1px solid var(--border) }
+.cluster-row>svg { color:var(--muted) }
+.platform-type { justify-self:start; overflow-wrap:anywhere }
+.cluster-row summary { display:flex; gap:4px; align-items:center; font-size:12px }
+.cluster-row details[open] summary svg { transform:rotate(180deg) }
+.cluster-row details { min-width:0 }
+.target-actions { gap:5px }
+.cluster-row .profile-source { grid-column:4/-1; text-align:right }
+@media (max-width:960px) {
+  .administration[open] { grid-template-columns:minmax(0,1fr); grid-template-rows:52px auto minmax(0,1fr) }
+  .administration.single-page { grid-template-rows:52px minmax(0,1fr) }
+  .settings-nav { display:flex; flex:none; padding:7px 14px; gap:6px; border-right:0; border-bottom:1px solid var(--border) }
+  .settings-nav button { width:auto; min-height:32px; white-space:nowrap; padding:5px 10px }
+  .settings-group { display:none }
+}
+@media (max-width:720px) {
+  dialog.administration { --inset:16px; width:100vw; height:100dvh; max-width:100vw; max-height:100dvh; border:0; border-radius:0 }
+  .settings-top { padding:0 10px 0 16px }
+  .settings-nav { padding:6px 9px; gap:3px }
+  .settings-nav button { font-size:12px; padding:6px 8px; justify-content:center }
+  .settings-nav button svg { display:none }
+  .settings-heading { margin-bottom:16px }
+  .settings-heading h3 { font-size:21px }
+  .settings-actions { gap:7px }
+  .settings-actions button { font-size:12px; padding:7px 9px }
+  .settings-filters { gap:7px }
+  .settings-filters label { flex-basis:100% }
+  .settings-filters select { flex:1 }
+  .admin-fields,.admin-roles { grid-template-columns:1fr; gap:10px }
+  .admin-roles label { padding:10px 12px }
+  .admin-roles span { margin-top:2px }
+  .scope-title,.admin-scope label { padding:8px }
+  .admin-scope select { width:106px }
+  .users-table table,.users-table tbody { display:block }
+  .users-table thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+  .users-table tr { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; padding:14px; gap:10px }
+  .users-table tr+tr { border-top:1px solid var(--border) }
+  .users-table tr td:nth-child(n) { padding:0; border:0; width:auto; min-width:0 }
+  .users-table td:nth-child(2) { text-align:right }
+  .users-table td:nth-child(4) { grid-area:2/2; text-align:right }
+  .users-table td:last-child:not(:empty) { grid-column:1/-1; border-top:1px solid var(--border); padding-top:9px }
+  .permission-table :is(td,th) { padding:10px 6px }
+  .permission-table tbody th { font-size:12px }
+  .site-title { padding:10px; gap:8px }
+  .site-symbol { display:none }
+  .cluster-row { grid-template-columns:auto minmax(0,1fr) auto; gap:9px; padding:12px }
+  .cluster-row .profile-source,.cluster-row details { grid-column:2/3; text-align:left }
+  .target-actions { grid-column:3; justify-self:end }
+}
+@media (max-width:390px) {
+  .settings-nav button { white-space:normal; flex:1; line-height:1.25 }
+  .cluster-row { grid-template-columns:minmax(0,1fr) auto }
+  .cluster-row>svg { display:none }
+  .cluster-row .profile-source,.cluster-row details { grid-column:1 }
+  .target-actions { grid-column:2 }
+}

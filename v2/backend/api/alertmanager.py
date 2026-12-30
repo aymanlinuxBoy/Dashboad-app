@@ -4,6 +4,7 @@ import os
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 
+from dashboard_core.kube_types import endpoints_of
 from dashboard_core.kubernetes import Kube
 
 
@@ -15,8 +16,7 @@ def fetch_alerts(kube: Kube, alertmanager: str):
         # The default service DNS name only resolves inside Kubernetes.
         if os.environ.get('ALERTMANAGER_URL') or isinstance(exc, HTTPError):
             raise
-        entries = json.loads(kube._raw_text(
-            '/api/v1/namespaces/monitoring/services/kube-prometheus-stack-alertmanager:9093/proxy/api/v2/alerts'))
+        entries = json.loads(kube._raw_text(endpoints_of(kube).alertmanager.proxy('/api/v2/alerts')))
     if not isinstance(entries, list):
         raise ValueError('Unexpected alert response')
     rows = []

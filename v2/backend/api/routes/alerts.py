@@ -18,6 +18,8 @@ def alerts_router(state: State) -> APIRouter:
 
     @router.get('/alerts')
     def alerts():
+        if not state.alertmanager_enabled:
+            return error_response(503, 'Alertmanager is disabled for this dashboard.')
         try:
             return json_response(200, alert_cache.get_or_compute('alerts', 15, lambda: fetch_alerts(state.kube, alertmanager)))
         except (OSError, ValueError, KeyError, TypeError, KubeError):

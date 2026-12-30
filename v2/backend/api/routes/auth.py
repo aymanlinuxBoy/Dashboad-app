@@ -5,10 +5,11 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from api import auth as auth_module
+from api.environments.access import restrict_flags
 from api.http import SECURITY_HEADERS, error_response, json_response
 from api.state import State
 
-PUBLIC_API = {'/api/login', '/api/session'}
+PUBLIC_API = {'/api/login', '/api/session', '/api/keycloak/login', '/api/keycloak/callback'}
 
 
 class LoginIn(BaseModel):
@@ -18,8 +19,27 @@ class LoginIn(BaseModel):
 
 def auth_router(state: State) -> APIRouter:
     router = APIRouter(prefix='/api')
+    directory = state.auth and state.auth.keycloak
+    if directory:
+        from api.routes.administration import administration_router
+        router.include_router(administration_router(state))
 
-    provider_flags = state.providers.session_flags()
+    def provider_flags(identity):
+        provider_flags: dict[str, object] = {**state.providers.session_flags()}
+        if state.profile:
+            if state.dynamic:
+                provider_flags.update(environment=state.registry.public_info(), gpuClusters=sorted(state.gpu_clusters),
+                                      terminalEnabled=state.terminal_enabled, ruleClusters=sorted(state.rule_clusters),
+                                      rulesEnabled=state.registry.default in state.rule_clusters)
+            else:
+                provider_flags['environment'] = state.profile.public_info()
+            provider_flags['logsEnabled'] = bool(state.loki_cluster)
+            provider_flags['alertmanagerEnabled'] = state.alertmanager_enabled
+        if state.registrations and identity:
+            provider_flags['registrationEnabled'] = identity['role'] == 'admin'
+            provider_flags['targets'] = state.registrations.public_targets(identity['grants'])
+        return provider_flags
+
     # Give password verification its own worker slot even when monitoring reads occupy
     # the default pool. Serialize attempts so concurrent failures share the lockout.
     login_slot = CapacityLimiter(1)
@@ -34,7 +54,8 @@ def auth_router(state: State) -> APIRouter:
             return error_response(429, 'Too many failed sign-in attempts. Wait a minute and try again.')
         if token is None:
             return error_response(401, 'Wrong user name or password.')
-        response = JSONResponse({'ok': True, 'user': state.auth.username, **provider_flags}, headers=SECURITY_HEADERS)
+        flags = {'keycloakEnabled': True, 'role': 'admin'} if directory else {}
+        response = JSONResponse({'ok': True, 'user': state.auth.username, **flags, **provider_flags(state.auth.identity(token))}, headers=SECURITY_HEADERS)
         # HttpOnly keeps scripts from reading it; SameSite=Strict keeps other sites from sending it.
         response.set_cookie(auth_module.COOKIE, token, httponly=True, samesite='strict', path='/')
         return response
@@ -42,11 +63,17 @@ def auth_router(state: State) -> APIRouter:
     @router.get('/session')
     async def session(request: Request):
         enabled = state.auth is not None
-        signed_in = enabled and state.auth.valid(request.cookies.get(auth_module.COOKIE))
-        payload = {'enabled': enabled, 'authenticated': bool(signed_in or not enabled),
-                   'user': state.auth.username if signed_in else None}
+        identity = state.auth.identity(request.cookies.get(auth_module.COOKIE)) if enabled else None
+        payload = {'enabled': enabled, 'authenticated': bool(identity or not enabled),
+                   'user': identity['user'] if identity else None}
+        if directory:
+            payload['keycloakEnabled'] = True
+            if identity:
+                payload['role'] = identity['role']
         if payload['authenticated']:
-            payload.update(provider_flags)
+            payload.update(provider_flags(identity))
+            if identity:
+                restrict_flags(payload, state, identity['grants'])
         return json_response(200, payload)
 
     @router.post('/logout')

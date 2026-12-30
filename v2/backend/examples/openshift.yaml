@@ -1,0 +1,25 @@
+# Starter profile for Red Hat OpenShift. Copy beside its workloads file, replace the contexts, then run
+#   python -m api --environment-config openshift.yaml --check-config
+# Contexts are kubeconfig context names. Cloud sign-in happens in the kubeconfig (exec plugin), not here.
+version: 2
+environment:
+  id: openshift
+  name: Red Hat OpenShift
+  location: On-premises
+  platform: kubernetes
+
+defaultCluster: ocp-compute
+clusters:
+  - id: ocp-compute
+    name: Compute
+    context: "ai-compute/api-ocp-example-com:6443/dashboard"
+    gpu: dcgm
+  - id: ocp-mgmt
+    name: Management
+    context: "platform/api-ocp-example-com:6443/dashboard"
+
+integrations:
+  availability: prometheus
+  alertmanager: true
+
+workloadConfig: openshift-workloads.json

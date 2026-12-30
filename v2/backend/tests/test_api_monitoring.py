@@ -16,6 +16,19 @@ from tests.test_api_datasources import HOST, make_state
 
 
 class Monitoring(unittest.TestCase):
+    def test_workload_outage_does_not_suggest_rotating_credentials(self):
+        state = make_state()
+        state.api = Mock()
+        client = TestClient(create_app(state), headers={'host': HOST})
+        for code in (401, 403, 429, 500, 503):
+            with self.subTest(code=code):
+                state.api.workloads.side_effect = HTTPError('https://runai.invalid', code, 'error', {}, None)
+                response = client.get('/api/workloads')
+                self.assertEqual(response.status_code, 502)
+                message = response.json()['error']
+                self.assertIn(f'HTTP {code}', message)
+                self.assertEqual('credentials' in message, code in (401, 403))
+
     def test_overview_skips_project_history_and_shares_cluster_telemetry(self):
         api = Runai('client', 'secret')
         api._paged = Mock(return_value=[{'id': 1, 'name': 'training'}, {'id': 2, 'name': 'other'}])

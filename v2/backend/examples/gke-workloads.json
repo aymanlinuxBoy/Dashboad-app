@@ -1,0 +1,6 @@
+{
+  "clusters": {
+    "gke-compute": { "namespaces": { "default": true, "kube-system": true } },
+    "gke-mgmt": { "namespaces": { "monitoring": true, "kube-system": true } }
+  }
+}

@@ -1,5 +1,5 @@
 # dashboard-v2 shares the namespace, ServiceAccount and provider credentials with runai-dashboard.
-# Its workflow sets the image tag from Dockerfile.v2 and manages a separate dashboard-v2-config.
+# Its workflow sets the image tag from Dockerfile.v2 and manages dashboard-v2-profile.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -29,8 +29,8 @@ spec:
           env:
             - name: BIND_HOST
               value: "0.0.0.0"
-            - name: WORKLOAD_CONFIG_PATH
-              value: "/config/dashboard.json"
+            - name: ENVIRONMENT_CONFIG_PATH
+              value: "/config/ai-production.yaml"
             # Allow the Service names and the host from 13-ingress.yaml.
             - name: ALLOWED_HOSTS
               value: "dashboard-v2.runai-dashboard.svc:8088,dashboard-v2.runai-dashboard.svc.cluster.local:8088,dashboard-v2.176.57.189.45.sslip.io"
@@ -47,7 +47,7 @@ spec:
             - name: upstream-kubeconfig
               mountPath: /secrets/upstream
               readOnly: true
-            - name: dashboard-v2-config
+            - name: dashboard-v2-profile
               mountPath: /config
               readOnly: true
             - name: data
@@ -94,10 +94,14 @@ spec:
           secret:
             secretName: runai-dashboard-upstream-kubeconfig
             optional: true
-        - name: dashboard-v2-config
+        - name: dashboard-v2-profile
           configMap:
-            name: dashboard-v2-config
-            optional: true
+            name: dashboard-v2-profile
+            items:
+              - key: ai-production.yaml
+                path: ai-production.yaml
+              - key: ai-production-workloads.json
+                path: ai-production-workloads.json
         - name: data
           persistentVolumeClaim:
             claimName: dashboard-v2-data

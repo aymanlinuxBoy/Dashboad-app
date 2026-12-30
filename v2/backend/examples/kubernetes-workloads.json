@@ -1,0 +1,10 @@
+{
+  "clusters": {
+    "downstream": {
+      "namespaces": {
+        "default": true,
+        "kube-system": true
+      }
+    }
+  }
+}
