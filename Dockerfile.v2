@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# dashboard-v2: the React frontend served by the FastAPI backend, in one container.
+# The dashboard-v2 image serves the React build and FastAPI endpoints in one container.
 # Build from the repository root:  docker build -f Dockerfile.v2 -t aimocont2020/dashboard-v2:<tag> .
 ARG KUBECTL_VERSION=v1.36.3
 
