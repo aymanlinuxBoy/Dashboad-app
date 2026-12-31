@@ -1,12 +1,31 @@
-# Public URL for dashboard-v2, same as the original dashboard. There is no login, and the "Data
-# sources" tab lets anyone who can open the page make the pod send queries to any address it can
-# reach. Put an IP allowlist or a login in front of it before sharing the link widely.
-# Private access instead: kubectl -n runai-dashboard port-forward svc/dashboard-v2 8090:8088
+# Use the trusted wildcard certificate already in the Traefik certificate store.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: dashboard-v2
   namespace: runai-dashboard
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: clusterpulse.runai-cluster-integrant.duckdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: dashboard-v2, port: {number: 8088}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dashboard-v2-http
+  namespace: runai-dashboard
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: runai-dashboard-dashboard-v2-https@kubernetescrd
 spec:
   ingressClassName: traefik
   rules:
@@ -16,7 +35,11 @@ spec:
           - path: /
             pathType: Prefix
             backend:
-              service:
-                name: dashboard-v2
-                port:
-                  number: 8088
+              service: {name: dashboard-v2, port: {number: 8088}}
+    - host: clusterpulse.runai-cluster-integrant.duckdns.org
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: dashboard-v2, port: {number: 8088}}

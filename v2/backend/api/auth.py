@@ -23,13 +23,16 @@ class Locked(Exception):
 
 
 class Auth:
-    def __init__(self, username, password, clock=time.monotonic, *, keycloak=None):
+    def __init__(self, username, password, clock=time.monotonic, *, keycloak=None, public_origin=None):
         if not username or len(username) > 64:
             raise ValueError('The dashboard user name must be 1 to 64 characters.')
         if len(password) < MIN_PASSWORD:
             raise ValueError('The dashboard password must be at least %d characters.' % MIN_PASSWORD)
         self.username = username
         self.keycloak = keycloak
+        self.public_origin = public_origin
+        self.secure = bool(public_origin)
+        self.cookie = '__Host-' + COOKIE if self.secure else COOKIE
         self._clock = clock
         self._salt = secrets.token_bytes(16)
         self._digest = self._hash(password)

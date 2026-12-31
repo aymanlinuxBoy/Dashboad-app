@@ -61,6 +61,11 @@ def main():
         resolve_settings(args, profile)
     except ConfigurationError as exc:
         parser.error(str(exc))
+    from api.keycloak import Keycloak, sso_settings
+    try:
+        sso = sso_settings(os.environ, args.bind_host, args.port)
+    except ValueError as exc:
+        parser.error(str(exc))
     if args.check_config:
         print('Configuration valid (offline).')
         return
@@ -83,17 +88,16 @@ def main():
     dashboard_password = os.environ.get('DASHBOARD_PASSWORD') or getpass.getpass(
         'Dashboard sign-in password for user "%s" (hidden, at least %d characters): ' % (dashboard_user, MIN_PASSWORD))
     try:
-        keycloak = None
-        if secret_file := os.environ.get('KEYCLOAK_SECRET_FILE'):
-            if args.bind_host != '127.0.0.1' or args.port != 8094:
-                raise ValueError('Local Keycloak requires 127.0.0.1:8094.')
-            from api.keycloak import Keycloak
-            keycloak = Keycloak(secret_file)
-        auth = Auth(dashboard_user, dashboard_password, keycloak=keycloak)
-    except ValueError as e:
+        keycloak = Keycloak(**sso) if sso else None
+        auth = Auth(dashboard_user, dashboard_password, keycloak=keycloak,
+                    public_origin=sso.get('origin') if sso else None)
+    except (ValueError, OSError) as e:
         raise SystemExit(str(e))
 
     allowed = {'127.0.0.1:%d' % args.port, 'localhost:%d' % args.port, *(args.allowed_hosts or [])}
+    if auth.public_origin:
+        from urllib.parse import urlsplit
+        allowed.add(urlsplit(auth.public_origin).netloc)
     state = build_state(
         gpu_enabled=args.gpu_enabled, availability_enabled=args.availability_enabled,
         profile=profile,

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
-from api.auth import COOKIE, MIN_PASSWORD
+from api.auth import MIN_PASSWORD
 from api.environments.access import AccessCatalog
 from api.environments.configuration import Identifier
 from api.http import error_response, json_response
@@ -33,6 +33,10 @@ class Access(BaseModel):
 def administration_router(state):
     auth = state.auth
     directory = auth.keycloak
+    origin = auth.public_origin or ORIGIN
+    flow_cookie = '__Host-' + FLOW_COOKIE if auth.secure else FLOW_COOKIE
+    flow_path = '/' if auth.secure else '/api/keycloak'
+
     directory.catalog = state.registrations.catalog if state.registrations else AccessCatalog.from_profile(state.profile)
     writable = sorted(state.rule_clusters)
     router = APIRouter()
@@ -44,24 +48,24 @@ def administration_router(state):
         except DirectoryError as exc:
             return error_response(exc.status, exc.message)
         response = RedirectResponse(url, 303)
-        response.set_cookie(FLOW_COOKIE, browser, path='/api/keycloak', max_age=600,
+        response.set_cookie(flow_cookie, browser, path=flow_path, max_age=600, secure=auth.secure,
                             httponly=True, samesite='lax')
         return response
 
     @router.get('/keycloak/callback')
     async def callback(request: Request, state: str = '', code: str = ''):
         try:
-            member = await to_thread.run_sync(directory.finish, state, request.cookies.get(FLOW_COOKIE), code)
+            member = await to_thread.run_sync(directory.finish, state, request.cookies.get(flow_cookie), code)
             if member['username'].casefold() == auth.username.casefold():
                 raise DirectoryError('Reserved administrator name.', 403)
         except (DirectoryError, jwt.PyJWTError, ValueError, KeyError, TypeError):
             response = RedirectResponse('/?signin=failed', 303)
         else:
-            auth.logout(request.cookies.get(COOKIE))
+            auth.logout(request.cookies.get(auth.cookie))
             token = auth.issue(member['username'], member['role'], member['id'], grants=member.get('grants'))
             response = RedirectResponse('/', 303)
-            response.set_cookie(COOKIE, token, path='/', httponly=True, samesite='strict')
-        response.delete_cookie(FLOW_COOKIE, path='/api/keycloak')
+            response.set_cookie(auth.cookie, token, secure=auth.secure, path='/', httponly=True, samesite='strict')
+        response.delete_cookie(flow_cookie, path=flow_path, secure=auth.secure)
         response.headers['Referrer-Policy'] = 'no-referrer'
         return response
 
@@ -77,7 +81,7 @@ def administration_router(state):
 
     @router.post('/admin/users')
     def create_user(request: Request, body: NewUser):
-        if request.headers.get('origin', ORIGIN) != ORIGIN:
+        if request.headers.get('origin', origin) != origin:
             return error_response(403, 'Unexpected origin.')
         username = body.username.lower()
         if username == auth.username.casefold() or username.startswith('service-account-'):
@@ -102,7 +106,7 @@ def administration_router(state):
 
     @router.put('/admin/users/{subject}')
     async def access(request: Request, subject: UUID, body: Access):
-        if request.headers.get('origin', ORIGIN) != ORIGIN:
+        if request.headers.get('origin', origin) != origin:
             return error_response(403, 'Unexpected origin.')
         if str(subject) == request.state.identity['subject']:
             return error_response(403, 'You cannot change your own access.')

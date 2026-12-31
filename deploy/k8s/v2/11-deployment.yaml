@@ -31,9 +31,19 @@ spec:
               value: "0.0.0.0"
             - name: ENVIRONMENT_CONFIG_PATH
               value: "/config/ai-production.yaml"
-            # Allow the Service names and the host from 13-ingress.yaml.
+            - name: DASHBOARD_PUBLIC_ORIGIN
+              value: https://clusterpulse.runai-cluster-integrant.duckdns.org
+            - name: KEYCLOAK_PUBLIC_ORIGIN
+              value: https://clusterpulse-sso.runai-cluster-integrant.duckdns.org
+            - name: KEYCLOAK_BACKEND_ORIGIN
+              value: https://keycloak.clusterpulse-auth.svc:8443
+            - name: KEYCLOAK_SECRET_FILE
+              value: /secrets/sso/keycloak-client
+            - name: KEYCLOAK_CA_FILE
+              value: /identity/ca.crt
+            # The public origin is allowed separately. Service names are used for probes.
             - name: ALLOWED_HOSTS
-              value: "dashboard-v2.runai-dashboard.svc:8088,dashboard-v2.runai-dashboard.svc.cluster.local:8088,dashboard-v2.176.57.189.45.sslip.io"
+              value: "dashboard-v2.runai-dashboard.svc:8088,dashboard-v2.runai-dashboard.svc.cluster.local:8088"
           envFrom:
             - secretRef:
                 name: runai-dashboard-credentials
@@ -44,6 +54,12 @@ spec:
             - secretRef:
                 name: dashboard-v2-login
           volumeMounts:
+            - name: sso
+              mountPath: /secrets/sso
+              readOnly: true
+            - name: identity-ca
+              mountPath: /identity
+              readOnly: true
             - name: upstream-kubeconfig
               mountPath: /secrets/upstream
               readOnly: true
@@ -90,6 +106,13 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 5
       volumes:
+        - name: sso
+          secret:
+            secretName: dashboard-v2-sso
+            defaultMode: 0440
+        - name: identity-ca
+          configMap:
+            name: dashboard-v2-identity-ca
         - name: upstream-kubeconfig
           secret:
             secretName: runai-dashboard-upstream-kubeconfig

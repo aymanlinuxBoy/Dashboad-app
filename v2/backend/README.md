@@ -60,9 +60,16 @@ cd v2/backend
 
 The parity tests start a temporary loopback server. No cluster credentials are required.
 
+## Production team access
+
+The deployed React dashboard uses a [dedicated Keycloak realm](../../deploy/k8s/v2/sso/README.md).
+The public HTTPS origins are configured with `DASHBOARD_PUBLIC_ORIGIN` and
+`KEYCLOAK_PUBLIC_ORIGIN`. The private `KEYCLOAK_BACKEND_ORIGIN` and `KEYCLOAK_CA_FILE`
+are used for server requests. Provision the separate realm and client Secrets before rollout.
+
 ## Local team access
 
-The optional Keycloak integration is for the local React preview at `http://127.0.0.1:8094`.
+Local Keycloak is optional for the React preview at `http://127.0.0.1:8094`.
 It uses a dedicated development realm on port 8096. The production deployment and the
 Run:ai identity provider are independent. Keep the existing local administrator login.
 
@@ -76,7 +83,7 @@ KEYCLOAK_SECRET_FILE="$PWD/data/keycloak-client" FRONTEND_DIST=../frontend/dist 
   --environment-config examples/ai-production.yaml
 ```
 
-Expand **Emergency administrator access** and sign in as the local administrator. Open **Settings → Administration → Add user**.
+Expand **Emergency administrator access** and sign in as the local administrator. Open **Settings → Users → Add user**.
 Enter a username and a temporary password of at least 12 characters. Choose a role.
 With a registry profile, assign Read or Write on individual clusters under **Environment access**.
 Select **Create user** and share the temporary password privately. Team members

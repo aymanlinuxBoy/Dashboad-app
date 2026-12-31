@@ -4,7 +4,6 @@ import asyncio
 from fastapi import APIRouter, WebSocket
 from pydantic import BaseModel, Field
 
-from api import auth as auth_module
 from api import kubectl_session, pod_shell
 from api.http import cluster_view, error_response, json_response
 from api.state import State
@@ -45,11 +44,13 @@ def terminal_router(state: State) -> APIRouter:
         host = websocket.headers.get('host')
         origin = websocket.headers.get('origin') or ''
         allowed_origins = {'http://' + h for h in state.allowed_hosts} | {'https://' + h for h in state.allowed_hosts}
+        if state.auth and state.auth.public_origin:
+            allowed_origins = {state.auth.public_origin}
         if host not in state.allowed_hosts or origin not in allowed_origins:
             await websocket.close(code=1008, reason='Forbidden origin.')
             return None
         if state.auth is not None:
-            identity = state.auth.identity(websocket.cookies.get(auth_module.COOKIE))
+            identity = state.auth.identity(websocket.cookies.get(state.auth.cookie))
             if not identity or identity['role'] != 'admin':
                 await websocket.close(code=1008, reason='Administrator sign-in required.')
                 return None
@@ -65,7 +66,7 @@ def terminal_router(state: State) -> APIRouter:
     async def serve(websocket, handler, *args):
         if state.auth is None:
             return await handler(websocket, *args)
-        session = state.auth.identity(websocket.cookies.get(auth_module.COOKIE))
+        session = state.auth.identity(websocket.cookies.get(state.auth.cookie))
         if not session or session['role'] != 'admin':
             return await websocket.close(code=1008)
         task = asyncio.create_task(handler(websocket, *args))

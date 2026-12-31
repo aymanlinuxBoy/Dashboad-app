@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
 from api import REPO_ROOT
-from api.auth import COOKIE, permitted
+from api.auth import permitted
 from api.environments.access import visible_registry
 from api.http import SECURITY_HEADERS
 from api.routes.alert_rules import alert_rules_router
@@ -53,10 +53,15 @@ def create_app(state: State) -> FastAPI:
         if request.headers.get('host') not in state.allowed_hosts:
             return PlainTextResponse('Forbidden', status_code=403, headers=SECURITY_HEADERS)
         path = request.url.path
+        if state.auth and state.auth.public_origin and path.startswith('/api/'):
+            origin = state.auth.public_origin
+            if ('https://' + request.headers['host'] != origin or
+                    (request.method not in ('GET', 'HEAD') and request.headers.get('origin') != origin)):
+                return JSONResponse({'error': 'Unexpected origin.'}, status_code=403, headers=SECURITY_HEADERS)
         # Every API route needs a session except sign-in and the session check. The page itself and its
         # scripts are public: they hold no data, and the page shows the sign-in form.
         if state.auth is not None and path.startswith('/api/') and path not in PUBLIC_API:
-            session = state.auth.identity(request.cookies.get(COOKIE))
+            session = state.auth.identity(request.cookies.get(state.auth.cookie))
             if not session:
                 return JSONResponse({'error': 'Sign in required.'}, status_code=401, headers=SECURITY_HEADERS)
             role = session['role']

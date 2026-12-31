@@ -57,13 +57,13 @@ def auth_router(state: State) -> APIRouter:
         flags = {'keycloakEnabled': True, 'role': 'admin'} if directory else {}
         response = JSONResponse({'ok': True, 'user': state.auth.username, **flags, **provider_flags(state.auth.identity(token))}, headers=SECURITY_HEADERS)
         # HttpOnly keeps scripts from reading it; SameSite=Strict keeps other sites from sending it.
-        response.set_cookie(auth_module.COOKIE, token, httponly=True, samesite='strict', path='/')
+        response.set_cookie(state.auth.cookie, token, secure=state.auth.secure, httponly=True, samesite='strict', path='/')
         return response
 
     @router.get('/session')
     async def session(request: Request):
         enabled = state.auth is not None
-        identity = state.auth.identity(request.cookies.get(auth_module.COOKIE)) if enabled else None
+        identity = state.auth.identity(request.cookies.get(state.auth.cookie)) if enabled else None
         payload = {'enabled': enabled, 'authenticated': bool(identity or not enabled),
                    'user': identity['user'] if identity else None}
         if directory:
@@ -79,9 +79,10 @@ def auth_router(state: State) -> APIRouter:
     @router.post('/logout')
     async def logout(request: Request):
         if state.auth is not None:
-            state.auth.logout(request.cookies.get(auth_module.COOKIE))
+            state.auth.logout(request.cookies.get(state.auth.cookie))
         response = JSONResponse({'ok': True}, headers=SECURITY_HEADERS)
-        response.delete_cookie(auth_module.COOKIE, path='/')
+        response.delete_cookie(state.auth.cookie if state.auth else auth_module.COOKIE, path='/',
+                               secure=bool(state.auth and state.auth.secure))
         return response
 
     return router

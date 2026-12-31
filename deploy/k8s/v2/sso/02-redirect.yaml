@@ -1,0 +1,11 @@
+# Installed by the operator, outside the CI deployer's limited permissions.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: dashboard-v2-https
+  namespace: runai-dashboard
+spec:
+  redirectRegex:
+    regex: '^http://[^/]+/.*$'
+    replacement: https://clusterpulse.runai-cluster-integrant.duckdns.org/
+    permanent: false
